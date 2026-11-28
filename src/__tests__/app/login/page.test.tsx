@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import LoginPage from "@/app/login/page";
-import { API_BASE, clearTokens, getAccessToken } from "@/lib/api-client";
+import { API_BASE, clearTokens, getAccessToken, hasRefreshCredential } from "@/lib/api-client";
 
 // ─── Mocks ────────────────────────────────────────────────────────────────────────
 
@@ -172,7 +172,9 @@ describe("LoginPage", () => {
     expect(mockReplace).toHaveBeenCalledWith("/overview");
     expect(getAccessToken()).toBe("access123");
     expect(localStorage.getItem("mg_access_token")).toBeNull();
-    expect(localStorage.getItem("mg_refresh_token")).toBe("refresh123");
+    // Memory-only contract: refresh token lives in module memory, never storage.
+    expect(hasRefreshCredential()).toBe(true);
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
   });
 
   it("allows root user to sign in with non-email identifier", async () => {
@@ -204,7 +206,9 @@ describe("LoginPage", () => {
     });
     expect(getAccessToken()).toBe("access123");
     expect(localStorage.getItem("mg_access_token")).toBeNull();
-    expect(localStorage.getItem("mg_refresh_token")).toBe("refresh123");
+    // Memory-only contract: refresh token lives in module memory, never storage.
+    expect(hasRefreshCredential()).toBe(true);
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
   }, 20_000);
 
   it("redirects to MFA page when requires_mfa is true", async () => {

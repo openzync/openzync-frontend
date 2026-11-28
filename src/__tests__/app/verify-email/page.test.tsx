@@ -110,10 +110,12 @@ describe("VerifyEmailPage", () => {
     await user.click(screen.getByRole("button", { name: "Verify Email" }));
 
     expect(mockReplace).toHaveBeenCalledWith("/onboarding");
-    const { getAccessToken } = await import("@/lib/api-client");
+    const { getAccessToken, hasRefreshCredential } = await import("@/lib/api-client");
     expect(getAccessToken()).toBe("access-token");
     expect(localStorage.getItem("mg_access_token")).toBeNull();
-    expect(localStorage.getItem("mg_refresh_token")).toBe("refresh-token");
+    // Memory-only contract: refresh token lives in module memory, never storage.
+    expect(hasRefreshCredential()).toBe(true);
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
   });
 
   it("shows error on failed verification", async () => {

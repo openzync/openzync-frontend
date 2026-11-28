@@ -8,6 +8,7 @@ import {
   ApiError,
   extractList,
   getAccessToken,
+  hasRefreshCredential,
   storeTokens,
   clearTokens,
   API_BASE,
@@ -89,12 +90,13 @@ describe("auth token helpers", () => {
     expect(localStorage.getItem("mg_refresh_token")).toBeNull();
   });
 
-  it("storeTokens writes both tokens", () => {
+  it("storeTokens writes both tokens to module memory, never localStorage", () => {
     storeTokens("access-1", "refresh-1");
-    // Access token lives in module memory only — never localStorage.
+    // Both tokens live in module memory only — never localStorage.
     expect(getAccessToken()).toBe("access-1");
+    expect(hasRefreshCredential()).toBe(true);
     expect(localStorage.getItem("mg_access_token")).toBeNull();
-    expect(localStorage.getItem("mg_refresh_token")).toBe("refresh-1");
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
   });
 });
 
@@ -415,8 +417,16 @@ describe("401 token refresh", () => {
 
     await get("/v1/test");
     expect(getAccessToken()).toBe("new-access");
+    // Memory-only contract: the rotated refresh token lives in module memory,
+    // nothing is persisted to storage.
+    expect(hasRefreshCredential()).toBe(true);
     expect(localStorage.getItem("mg_access_token")).toBeNull();
-    expect(localStorage.getItem("mg_refresh_token")).toBe("new-refresh");
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
+    // The refresh POST carried the memory token with cookie credentials.
+    const [refreshUrl, refreshOpts] = mockFetch.mock.calls[1];
+    expect(String(refreshUrl)).toBe(`${API_BASE}/v1/auth/refresh`);
+    expect(JSON.parse(refreshOpts.body)).toEqual({ refresh_token: "valid-refresh" });
+    expect(refreshOpts.credentials).toBe("include");
   });
 
   it("clears tokens and throws when refresh is rejected (401)", async () => {
@@ -460,7 +470,8 @@ describe("401 token refresh", () => {
       message: "Invalid refresh token",
     });
     expect(getAccessToken()).toBe("expired-token");
-    expect(localStorage.getItem("mg_refresh_token")).toBe("valid-refresh");
+    expect(hasRefreshCredential()).toBe(true);
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
   });
 
   it("keeps tokens and throws with status 0 when refresh fetch itself throws (offline)", async () => {
@@ -476,7 +487,8 @@ describe("401 token refresh", () => {
       message: "Network unavailable — check your connection",
     });
     expect(getAccessToken()).toBe("expired-token");
-    expect(localStorage.getItem("mg_refresh_token")).toBe("valid-refresh");
+    expect(hasRefreshCredential()).toBe(true);
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
   });
 
   it("does not loop if refresh itself returns 401", async () => {
@@ -529,7 +541,9 @@ describe("401 token refresh", () => {
       expect(calls[1][1].headers["Authorization"]).toBe("Bearer new-access");
     }
     expect(getAccessToken()).toBe("new-access");
-    expect(localStorage.getItem("mg_refresh_token")).toBe("new-refresh");
+    // Rotation updates the memory value; nothing is persisted to storage.
+    expect(hasRefreshCredential()).toBe(true);
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
   });
 
   it("both parallel requests throw when the shared refresh fails, without a second attempt", async () => {
@@ -595,7 +609,8 @@ describe("skipAuthRetry", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
     // Tokens survive (user may just have mistyped their password).
     expect(getAccessToken()).toBe("stale-access");
-    expect(localStorage.getItem("mg_refresh_token")).toBe("valid-refresh");
+    expect(hasRefreshCredential()).toBe(true);
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
     // No redirect-to-login side effect.
     expect(window.location.href).toBe("");
   });
@@ -841,7 +856,10 @@ describe("invite endpoints", () => {
     expect(url).not.toContain("invite-tok-123");
     expect(localStorage.getItem("mg_access_token")).toBeNull();
     expect(getAccessToken()).toBe("new-access");
-    expect(localStorage.getItem("mg_refresh_token")).toBe("new-refresh");
+    // Memory-only contract: the new refresh token lives in module memory,
+    // nothing is persisted to storage.
+    expect(hasRefreshCredential()).toBe(true);
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
   });
 
   it("acceptInvite throws the server detail and stores nothing on failure", async () => {
@@ -890,12 +908,12 @@ describe("invite endpoints", () => {
 
 // ─── Cross-tab refresh-token rotation ─────────────────────────────────────────
 
-describe("cross-tab refresh-token rotation", () => {
-  it("sends the rotated refresh token from storage, not the stale memory copy", async () => {
-    // This tab logged in with "refresh-old" (memory + storage).
+describe("memory-only refresh token (no cross-tab storage)", () => {
+  it("sends the memory refresh token and ignores stale storage", async () => {
+    // This tab logged in with "refresh-old" (module memory only).
     storeTokens("access-old", "refresh-old");
-    // Another tab rotated it: the backend revoked "refresh-old" and wrote the
-    // new one straight to storage. This tab's memory is now stale.
+    // Storage is never read: even if another tab wrote here, this tab's
+    // refresh carries its own memory token with cookie fallback credentials.
     localStorage.setItem("mg_refresh_token", "refresh-rotated");
 
     mockFetch
@@ -917,8 +935,12 @@ describe("cross-tab refresh-token rotation", () => {
 
     const [refreshUrl, refreshOpts] = mockFetch.mock.calls[1];
     expect(String(refreshUrl)).toBe(`${API_BASE}/v1/auth/refresh`);
-    expect(JSON.parse(refreshOpts.body).refresh_token).toBe("refresh-rotated");
-    expect(refreshOpts.body).not.toContain("refresh-old");
+    expect(JSON.parse(refreshOpts.body).refresh_token).toBe("refresh-old");
+    expect(refreshOpts.body).not.toContain("refresh-rotated");
+    expect(refreshOpts.credentials).toBe("include");
+    // Rotation updates the memory value; storage is untouched by the client.
+    expect(getAccessToken()).toBe("new-access");
+    expect(hasRefreshCredential()).toBe(true);
   });
 });
 

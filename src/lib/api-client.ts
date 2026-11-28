@@ -6,8 +6,13 @@
 //   - Reads NEXT_PUBLIC_API_URL from env (fallback: "" — same-origin relative URLs)
 //   - Injects Authorization header from the in-memory access token; the
 //     backend session rides httpOnly cookies (`credentials: "include"` on
-//     every fetch). Only the refresh token is persisted (localStorage —
-//     reload survival, see Auth helpers); the access token never is.
+//     every fetch). Both tokens live ONLY in module memory — nothing is
+//     persisted to storage (see Auth helpers); refresh falls back to the
+//     httpOnly cookie when memory holds no refresh token.
+//     # ⚠️ BREAKING: the backend now accepts an optional refresh_token body
+//     with cookie fallback instead of requiring the body token, and this
+//     client no longer persists the refresh token — a reload without a
+//     cookie session forces re-login.
 //   - Handles 401 → redirect to login
 //   - Provides typed request helpers so every page gets consistent error handling
 //
@@ -78,10 +83,14 @@ export function isValidEmail(email: string): boolean {
 
 // 30s in-memory cache keyed by URL: the session layout and its overview page
 // fetch the same session URL on one navigation, so the second read is served
-// without a second network round-trip. Mutations (any non-GET) wipe it.
-// Identity changes (store/clearTokens) wipe it too — cached rows belong to
-// the previous principal. /v1/auth/me and /v1/me/config bypass it (see
-// request()): identity and personal overrides must never serve stale reads.
+// without a second network round-trip. Mutations invalidate only the mutated
+// project's entries (keys containing its ID) — one project's writes never
+// bust another project's reads. Unscoped mutations (no project ID in the
+// path — project create, admin actions) still wipe: their blast radius isn't
+// one project. Identity changes (store/clearTokens) wipe it too — cached
+// rows belong to the previous principal. /v1/auth/me and /v1/me/config
+// bypass it (see request()): identity and personal overrides must never
+// serve stale reads.
 // Deliberately dumb — no React Query, no revalidation, no per-key TTL tuning.
 const GET_CACHE_TTL_MS = 30_000;
 const GET_CACHE_MAX_ENTRIES = 200;
@@ -110,6 +119,36 @@ function getCacheSet(url: string, data: unknown): void {
   }
 }
 
+/** Extract the project ID from a /v1/projects/{id}/… path, if present. */
+function extractProjectId(path: string): string | null {
+  const match = /\/v1\/projects\/([^/?#]+)/.exec(path);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
+/**
+ * Targeted invalidation for mutations: drop only cached GETs belonging to
+ * the mutated project (keys containing its ID, raw or encoded — project-
+ * scoped admin aggregates carry ?project_id= too). Unscoped paths wipe
+ * everything — their blast radius isn't one project.
+ */
+function invalidateProjectCacheForPath(path: string): void {
+  const projectId = extractProjectId(path);
+  if (!projectId) {
+    _getCache.clear();
+    return;
+  }
+  const encoded = encodeURIComponent(projectId);
+  for (const key of _getCache.keys()) {
+    if (key.includes(projectId) || key.includes(encoded))
+      _getCache.delete(key);
+  }
+}
+
 // In-flight GET dedupe: concurrent get() calls for the same URL share one
 // promise instead of firing N identical fetches (the session layout and its
 // overview page mount together). Entries live only for the request duration;
@@ -119,19 +158,16 @@ const _inflight = new Map<string, Promise<unknown>>();
 
 // ─── Auth helpers ─────────────────────────────────────────────────────────────
 
-// Tokens: the access token lives ONLY in module memory — never
-// localStorage/sessionStorage (any script on this origin can read those, so
-// one XSS flaw leaks the token). The refresh token is the ONE exception —
-// it persists in localStorage so a page reload can still rotate the session:
-// memory is wiped on reload, and the backend refresh contract requires the
-// token in the request BODY (openzync-core schemas/auth.py RefreshRequest,
-// routers/auth.py refresh()), with no httpOnly-cookie fallback. A cookie-only
-// refresh therefore 422s, so without this the reload path always forces a
-// re-login. Accepted tradeoff: wider XSS exposure of the refresh token, bound
-// by server-side refresh rotation + short-lived access tokens + strict CSP.
-// PROPER FIX (backend change, not done here): make
-// RefreshRequest.refresh_token optional and fall back to the httpOnly cookie
-// — then delete the localStorage layer below entirely.
+// Tokens live ONLY in module memory — never localStorage/sessionStorage (any
+// script on this origin can read those, so one XSS flaw leaks the token).
+// The refresh token survives in memory for the page session; when memory
+// holds none (fresh reload, another tab rotated), refresh falls back to the
+// httpOnly cookie (`credentials: "include"`), which JS cannot read.
+// # ⚠️ BREAKING: the backend now accepts an optional refresh_token body with
+// cookie fallback (old contract required the body token), and this client no
+// longer persists the refresh token anywhere — a reload without a cookie
+// session forces re-login. Fail closed throughout: missing/unparseable
+// tokens count as expired, and 401/403 from refresh clears both slots.
 // ⚠️ SECURITY: never log tokens, never put them in URLs.
 
 /**
@@ -140,25 +176,6 @@ const _inflight = new Map<string, Promise<unknown>>();
  */
 let _memAccessToken: string | null = null;
 let _memRefreshToken: string | null = null;
-
-// Set when persisting the refresh token failed (quota/blocked). Memory then
-// holds the only current value, so storage must not be preferred.
-let _storageWriteFailed = false;
-
-/** localStorage holds the refresh token ONLY — never the access token. */
-const REFRESH_STORAGE_KEY = "mg_refresh_token";
-
-function readStoredRefreshToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const token = localStorage.getItem(REFRESH_STORAGE_KEY);
-    if (typeof token !== "string" || token.length === 0) return null;
-    return token;
-  } catch {
-    // Storage blocked (private mode) — fail closed to re-login.
-    return null;
-  }
-}
 
 function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -169,34 +186,20 @@ function getAccessToken(): string | null {
 
 function getRefreshToken(): string | null {
   if (typeof window === "undefined") return null;
-  // Storage is the cross-tab source of truth: another tab may have rotated the
-  // token, so read it first; memory is the fallback for blocked storage.
-  const stored = _storageWriteFailed ? null : readStoredRefreshToken();
-  if (stored) {
-    _memRefreshToken = stored;
-    return stored;
-  }
-  if (typeof _memRefreshToken === "string" && _memRefreshToken.length > 0)
-    return _memRefreshToken;
-  return null;
+  if (typeof _memRefreshToken !== "string" || _memRefreshToken.length === 0)
+    return null;
+  return _memRefreshToken;
 }
 
-/** True when a refresh credential exists (memory or storage) — what a retry would send. */
+/** True when memory holds a refresh token — what a retry body would send. Cookie fallback may still succeed without one. */
 function hasRefreshCredential(): boolean {
   return getRefreshToken() !== null;
 }
 
-function storeTokens(access: string, refresh: string): void {
+function storeTokens(access: string, refresh?: string): void {
   _memAccessToken = access;
-  _memRefreshToken = refresh;
-  try {
-    if (refresh) localStorage.setItem(REFRESH_STORAGE_KEY, refresh);
-    else localStorage.removeItem(REFRESH_STORAGE_KEY);
-    _storageWriteFailed = false;
-  } catch {
-    // Storage blocked — memory still carries this page session.
-    _storageWriteFailed = true;
-  }
+  _memRefreshToken =
+    typeof refresh === "string" && refresh.length > 0 ? refresh : null;
   // New identity — cached GETs belong to the previous principal.
   _getCache.clear();
 }
@@ -204,13 +207,6 @@ function storeTokens(access: string, refresh: string): void {
 function clearTokens(): void {
   _memAccessToken = null;
   _memRefreshToken = null;
-  try {
-    localStorage.removeItem(REFRESH_STORAGE_KEY);
-    _storageWriteFailed = false;
-  } catch {
-    // Storage blocked — nothing persisted anyway.
-    _storageWriteFailed = true;
-  }
   // Logged out — drop cached GETs so the next session never reads them.
   _getCache.clear();
 }
@@ -224,10 +220,9 @@ function clearTokens(): void {
  * shows retry/offline state instead of logging the user out.
  */
 async function refreshAccessToken(): Promise<string | null> {
-  // No early return when the memory slot is empty — storage may still hold
-  // the refresh token, and the httpOnly cookie still carries the session, so
-  // the refresh is attempted regardless and the backend decides (401/403, or
-  // 422-with-no-token → null → re-login, same as before).
+  // No early return when the memory slot is empty — the httpOnly cookie still
+  // carries the session, so the refresh is attempted regardless and the
+  // backend decides (401/403, or 422-with-no-token → null → re-login).
   const refreshToken = getRefreshToken();
 
   let res: Response;
@@ -253,10 +248,10 @@ async function refreshAccessToken(): Promise<string | null> {
   }
 
   if (res.status === 422 && !refreshToken) {
-    // No token was sent and the backend requires refresh_token in the body —
-    // no cookie-refresh contract exists to fall back to, so this is an auth
-    // rejection (re-login), not a transient failure. Retry UI here would
-    // strand the user: no retry can succeed without a token.
+    // No memory token was sent and the backend rejected the refresh without
+    // one (no usable cookie session either) — an auth rejection (re-login),
+    // not a transient failure. Retry UI here would strand the user: no retry
+    // can succeed without a credential.
     clearTokens();
     return null;
   }
@@ -277,10 +272,10 @@ async function refreshAccessToken(): Promise<string | null> {
     refresh_token?: string;
   };
 
-  // Store the new pair (the backend may also issue a new refresh token).
-  // "" falls back to fail-closed: getRefreshToken() rejects empty strings,
-  // so a missing refresh token just means "cookie carries it".
-  storeTokens(body.access_token, body.refresh_token ?? refreshToken ?? "");
+  // Store the new pair (the backend may also rotate the refresh token).
+  // A missing refresh_token just means "cookie carries it" — fail closed:
+  // storeTokens() keeps a null slot, so getRefreshToken() reports none.
+  storeTokens(body.access_token, body.refresh_token ?? refreshToken ?? undefined);
   return body.access_token;
 }
 
@@ -452,8 +447,9 @@ async function request<T>(
 ): Promise<T> {
   const { skipAuthRetry, throwOnPartialWipe, ...init } = options;
   const method = (init.method ?? "GET").toUpperCase();
-  // Any mutation may have changed what a GET returns — wipe, don't track keys.
-  if (method !== "GET") _getCache.clear();
+  // A mutation may have changed what a GET returns — invalidate the mutated
+  // project's entries, not the whole cache (see invalidateProjectCacheForPath).
+  if (method !== "GET") invalidateProjectCacheForPath(path);
   // Identity drives authz gating — never serve a stale role/permission set,
   // and personal config must reflect the latest PATCH. Both bypass the cache.
   const BYPASS_CACHE_PATHS = new Set(["/v1/auth/me", "/v1/me/config"]);
@@ -621,7 +617,7 @@ async function uploadWithBlobs<T>(
   opts?: Pick<RequestOptions, "signal">,
 ): Promise<T> {
   const url = `${API_BASE}${path}`;
-  _getCache.clear(); // multipart upload mutates server state — same rule as request()
+  invalidateProjectCacheForPath(path); // multipart upload mutates server state — same rule as request()
   const headers = getAuthHeaders();
   // No Content-Type header — let the browser set the multipart boundary.
   delete headers["Content-Type"];
@@ -714,7 +710,8 @@ export interface InviteInfo {
 
 export interface TokenPair {
   access_token: string;
-  refresh_token: string;
+  /** Omitted when the httpOnly cookie carries the session — storeTokens() treats it as cookie-refresh. */
+  refresh_token?: string;
 }
 
 /**
