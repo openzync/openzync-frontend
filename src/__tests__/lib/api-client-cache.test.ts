@@ -4,6 +4,7 @@ import {
   post,
   storeTokens,
   clearTokens,
+  hasRefreshCredential,
   uploadWithBlobs,
 } from "@/lib/api-client";
 
@@ -29,14 +30,15 @@ afterEach(() => {
 });
 
 describe("tokenStorage single-swap", () => {
-  it("storeTokens keeps the access token in memory and persists only the refresh token", async () => {
+  it("storeTokens keeps both tokens in module memory only, never localStorage", async () => {
     const { getAccessToken } = await import("@/lib/api-client");
     storeTokens("a1", "r1");
-    // Access token lives in module memory only — never localStorage.
+    // Both tokens live in module memory only — nothing persisted to storage.
     expect(getAccessToken()).toBe("a1");
+    expect(hasRefreshCredential()).toBe(true);
     expect(localStorage.getItem("mg_access_token")).toBeNull();
-    expect(localStorage.getItem("mg_refresh_token")).toBe("r1");
-    expect(Object.keys(localStorage).sort()).toEqual(["mg_refresh_token"]);
+    expect(localStorage.getItem("mg_refresh_token")).toBeNull();
+    expect(Object.keys(localStorage)).toEqual([]);
   });
 
   it("clearTokens removes exactly the token pair", () => {
