@@ -13,7 +13,7 @@ import { get } from "@/lib/api-client";
 
 export type UserRole = "admin" | "member";
 
-/** The user-scoped RBAC permission set (effective — admins hold all via wildcard). */
+/** The user-scoped RBAC permission set (explicit grants only). */
 export const ALL_PERMISSIONS = [
   "project:read",
   "project:write",
@@ -32,7 +32,7 @@ export interface CurrentUser {
   email: string | null;
   name: string | null;
   role: UserRole;
-  /** Effective permission set from /v1/auth/me — admins may send [] (wildcard). */
+  /** Explicit permission grants from /v1/auth/me — admin holds grants explicitly, empty = none. */
   permissions: string[];
   /** Root/admin accounts flagged to rotate their password before first use. */
   must_change_password: boolean;
@@ -41,8 +41,8 @@ export interface CurrentUser {
 }
 
 /**
- * Pure `can(permission)` evaluation. The admin role is a wildcard —
- * it holds every permission regardless of what the list says. Unknown roles
+ * Pure `can(permission)` evaluation. Explicit grants only — the permission
+ * must be present in the list from /v1/auth/me. Unknown roles
  * (null) and unknown permissions fail closed.
  */
 export function canUser(
@@ -50,7 +50,6 @@ export function canUser(
   permissions: string[],
   permission: string,
 ): boolean {
-  if (role === "admin") return true;
   return permissions.includes(permission);
 }
 
@@ -61,7 +60,7 @@ interface UserContextValue {
   /** Effective permission list from /v1/auth/me ([] while unknown). */
   permissions: string[];
   isAdmin: boolean;
-  /** True when the current user holds `permission` (admin = wildcard). */
+  /** True when the current user holds `permission` (explicit grant; empty = none). */
   can: (permission: string) => boolean;
   mustChangePassword: boolean;
   loading: boolean;

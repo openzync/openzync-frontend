@@ -18,13 +18,26 @@ services:
   # ── Next.js frontend ─────────────────────────────────────────────────────
   frontend:
     build:
-      context: .
+      context: ..
       dockerfile: Dockerfile
       # NOTE: NEXT_PUBLIC_API_URL is baked at build time — rebuild the image on domain change.
+      # Default "" = same-origin relative URLs through the shared nginx origin.
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://app.openzync.tech}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
     image: ghcr.io/openzync/frontend:latest # public on ghcr.io since 2026-08-31 — no pull auth needed
+    container_name: openzync-frontend
     ports:
       - "127.0.0.1:3000:3000"
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: "512M" }
     restart: unless-stopped

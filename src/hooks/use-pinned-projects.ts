@@ -89,17 +89,12 @@ export function usePinnedProjects() {
               .filter((p) => !serverIds.has(p.id))
               .slice(0, MAX_PINS - server.length);
             if (candidates.length > 0) {
-              const migrated: PinnedProject[] = [];
-              for (const entry of candidates) {
-                try {
-                  await pinProject(entry.id);
-                  migrated.push(entry);
-                } catch (err) {
-                  // 422 = limit hit mid-migration — stop, keep what succeeded.
-                  if (err instanceof ApiError && err.status === 422) break;
-                  // 404/other — skip this entry, try the next.
-                }
-              }
+              const results = await Promise.allSettled(
+                candidates.map((entry) => pinProject(entry.id)),
+              );
+              const migrated = candidates.filter(
+                (_, i) => results[i].status === "fulfilled",
+              );
               combined = [...server, ...migrated];
             }
           }

@@ -56,7 +56,7 @@ interface UpdateMyConfigRequest {
 }
 
 type LlmBackend = "openai" | "anthropic" | "ollama" | "openai_like" | "azure";
-type GraphBackend = "surrealdb" | "falkordb" | "none";
+type GraphBackend = "surrealdb" | "falkordb";
 type GraphSearchType = "hybrid" | "bm25" | "vector";
 
 // ─── Constants ─────────────────────────────────────────────────────────────────
@@ -72,7 +72,6 @@ const LLM_BACKEND_OPTIONS: { value: LlmBackend; label: string }[] = [
 const GRAPH_BACKEND_OPTIONS: { value: GraphBackend; label: string }[] = [
   { value: "falkordb", label: "FalkorDB" },
   { value: "surrealdb", label: "SurrealDB" },
-  { value: "none", label: "No graph backend" },
 ];
 
 const SEARCH_TYPE_OPTIONS: { value: GraphSearchType; label: string }[] = [

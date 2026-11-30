@@ -27,8 +27,6 @@ interface SummaryResponse {
   episodes: EpisodesMetrics;
 }
 
-const REFRESH_INTERVAL_MS = 30000;
-
 function useEnrichmentProgress() {
   const [data, setData] = useState<EpisodesMetrics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -53,10 +51,17 @@ function useEnrichmentProgress() {
         });
     };
     fetchSummary();
-    const id = setInterval(fetchSummary, REFRESH_INTERVAL_MS);
+    // No polling — refetch on focus / when the tab becomes visible.
+    const onFocus = () => fetchSummary();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") fetchSummary();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 

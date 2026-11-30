@@ -5,7 +5,15 @@ import { UserProvider, useUser } from "@/contexts/user-context";
 // ─── Mocks ─────────────────────────────────────────────────────────────────────
 
 const mockFetch = vi.fn();
-globalThis.fetch = mockFetch;
+// /config.json runtime-config bootstrap must not consume queued API mocks.
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input).endsWith("/config.json"))
+    return new Response("{}", {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  return mockFetch(input as RequestInfo, init);
+}) as typeof fetch;
 
 beforeEach(() => {
   mockFetch.mockReset();
@@ -55,14 +63,28 @@ function renderProbe(checks: string[]) {
 // ─── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("UserProvider can()", () => {
-  it("admin role is a wildcard — can() true even with an empty permission list", async () => {
+  it("admin has no wildcard — can() false with an empty permission list (fail-closed)", async () => {
     mockMe({ id: "u1", email: "admin@acme.com", role: "admin", permissions: [] });
     renderProbe(["project:read", "configuration:read", "members:write"]);
 
     expect(await screen.findByTestId("role")).toHaveTextContent("admin");
     for (const p of ["project:read", "configuration:read", "members:write"]) {
-      expect(screen.getByTestId(`can:${p}`)).toHaveTextContent("true");
+      expect(screen.getByTestId(`can:${p}`)).toHaveTextContent("false");
     }
+  });
+
+  it("admin with explicit grants can() true only for granted permissions", async () => {
+    mockMe({
+      id: "u1",
+      email: "admin@acme.com",
+      role: "admin",
+      permissions: ["members:read"],
+    });
+    renderProbe(["members:read", "project:read"]);
+
+    expect(await screen.findByTestId("role")).toHaveTextContent("admin");
+    expect(screen.getByTestId("can:members:read")).toHaveTextContent("true");
+    expect(screen.getByTestId("can:project:read")).toHaveTextContent("false");
   });
 
   it("legacy superadmin string is not a wildcard (role collapse)", async () => {

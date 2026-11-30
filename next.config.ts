@@ -9,8 +9,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   allowedDevOrigins: process.env.DEV_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean) ?? [],
   async headers() {
-    // Clickjacking / context hardening. Tokens stay in localStorage for now
-    // (httpOnly-cookie migration is a backend change, out of scope) — these
+    // Clickjacking / context hardening. Tokens live only in module memory
+    // with the session in httpOnly cookies (`credentials: "include"`) — these
     // headers shrink what an injected script or framing page can do with them.
     // CSP is deliberately narrow (no script-/style-src): Next.js inline
     // runtime would break under a naive `default-src 'self'`.

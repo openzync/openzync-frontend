@@ -18,7 +18,15 @@ vi.mock("next/navigation", () => ({
 }));
 
 const mockFetch = vi.fn();
-globalThis.fetch = mockFetch;
+// /config.json runtime-config bootstrap must not consume queued API mocks.
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input).endsWith("/config.json"))
+    return new Response("{}", {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  return mockFetch(input as RequestInfo, init);
+}) as typeof fetch;
 
 beforeEach(() => {
   mockSearchParams = new URLSearchParams("email=user@example.com");
@@ -128,10 +136,10 @@ describe("ResetPasswordPage", () => {
     );
     await user.click(screen.getByRole("button", { name: "Reset Password" }));
 
-    const headings = screen.getAllByText("Password reset successful");
+    const headings = await screen.findAllByText("Password reset successful");
     expect(headings.length).toBeGreaterThanOrEqual(1);
     expect(
-      screen.getByText(/Redirecting you to login/),
+      await screen.findByText(/Redirecting you to login/),
     ).toBeInTheDocument();
   });
 

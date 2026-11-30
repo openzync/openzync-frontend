@@ -18,7 +18,15 @@ import {
 // ─── Helpers ─────────────────────────────────────────────────────────────────────
 
 const mockFetch = vi.fn();
-globalThis.fetch = mockFetch;
+// /config.json runtime-config bootstrap must not consume queued API mocks.
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input).endsWith("/config.json"))
+    return new Response("{}", {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  return mockFetch(input as RequestInfo, init);
+}) as typeof fetch;
 
 beforeEach(() => {
   mockFetch.mockReset();
@@ -116,6 +124,7 @@ describe("request helpers", () => {
     const [url, opts] = mockFetch.mock.calls[0];
     expect(url).toBe(`${API_BASE}/v1/test`);
     expect(opts.method).toBe("GET");
+    expect(opts.credentials).toBe("include");
   });
 
   it("post sends a POST with JSON body", async () => {

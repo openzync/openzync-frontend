@@ -673,7 +673,6 @@ export function ForceGraph({
     // Label
     node
       .append("text")
-      .text((d) => d.name)
       .attr("dy", 20)
       .attr("text-anchor", "middle")
       .attr("font-size", 11)
@@ -764,6 +763,35 @@ export function ForceGraph({
       });
 
     // ── Tick handler ──────────────────────────────────────────────────
+    // Hull path calc is rAF-throttled (≤1/frame) — link/node updates stay
+    // synchronous so dragging never lags behind the pointer.
+    let hullRaf = 0;
+    const updateHulls = () => {
+      hullRaf = 0;
+      hullPath.attr("d", (d: CommunityHullData) => {
+        const points: [number, number][] = [];
+        for (const mid of d.memberIds) {
+          const dn = nodeById.get(mid);
+          if (dn?.x != null && dn?.y != null) {
+            points.push([dn.x, dn.y]);
+          }
+        }
+        if (points.length < 3) return "";
+        const hull = polygonHull(points);
+        if (!hull) return "";
+        // Expand hull by 12px padding for visual breathing room
+        const cx = hull.reduce((s, p) => s + p[0], 0) / hull.length;
+        const cy = hull.reduce((s, p) => s + p[1], 0) / hull.length;
+        const expanded = hull.map((p) => {
+          const dx = p[0] - cx;
+          const dy = p[1] - cy;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          return [p[0] + (dx / dist) * 12, p[1] + (dy / dist) * 12] as [number, number];
+        });
+        return "M" + expanded.map((p) => `${p[0]},${p[1]}`).join(" L") + " Z";
+      });
+    };
+
     simulation.on("tick", () => {
       link.attr("d", (d) => {
         const s = d.source as unknown as D3Node;
@@ -795,29 +823,7 @@ export function ForceGraph({
 
       node.attr("transform", (d) => `translate(${d.x},${d.y})`);
 
-      // ── Update community hulls ──────────────────────────────────────
-      hullPath.attr("d", (d: CommunityHullData) => {
-        const points: [number, number][] = [];
-        for (const mid of d.memberIds) {
-          const dn = nodeById.get(mid);
-          if (dn?.x != null && dn?.y != null) {
-            points.push([dn.x, dn.y]);
-          }
-        }
-        if (points.length < 3) return "";
-        const hull = polygonHull(points);
-        if (!hull) return "";
-        // Expand hull by 12px padding for visual breathing room
-        const cx = hull.reduce((s, p) => s + p[0], 0) / hull.length;
-        const cy = hull.reduce((s, p) => s + p[1], 0) / hull.length;
-        const expanded = hull.map((p) => {
-          const dx = p[0] - cx;
-          const dy = p[1] - cy;
-          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-          return [p[0] + (dx / dist) * 12, p[1] + (dy / dist) * 12] as [number, number];
-        });
-        return "M" + expanded.map((p) => `${p[0]},${p[1]}`).join(" L") + " Z";
-      });
+      if (hullRaf === 0) hullRaf = requestAnimationFrame(updateHulls);
     });
 
     // ── Zoom-to-fit ────────────────────────────────────────────────
@@ -849,6 +855,7 @@ export function ForceGraph({
     // ── Cleanup ──────────────────────────────────────────────────────
     return () => {
       clearTimeout(fitTimer);
+      cancelAnimationFrame(hullRaf);
       simulation.stop();
       simulationRef.current = null;
       zoomRef.current = null;
