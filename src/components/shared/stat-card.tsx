@@ -51,7 +51,7 @@ export function StatCard({
               <div className="h-6 w-16 mt-1 rounded bg-surface-800 animate-pulse" />
             ) : (
               <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="font-display text-[1.6rem] font-normal tabular-nums leading-tight" title={resolvedTitle}>
+                <span className="text-[1.6rem] font-medium tabular-nums leading-tight" title={resolvedTitle}>
                   {display}
                 </span>
                 {trend === "up" && <TrendingUp size={14} className="text-success shrink-0" />}
@@ -67,7 +67,7 @@ export function StatCard({
             <div className="h-6 w-16 mt-1 rounded bg-surface-800 animate-pulse" />
           ) : (
             <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="font-display text-[1.6rem] font-normal tabular-nums leading-tight" title={resolvedTitle}>
+              <span className="text-[1.6rem] font-medium tabular-nums leading-tight" title={resolvedTitle}>
                 {display}
               </span>
               {trend === "up" && <TrendingUp size={14} className="text-success shrink-0" />}

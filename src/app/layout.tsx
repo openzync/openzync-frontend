@@ -1,18 +1,11 @@
 import type { Metadata } from "next";
-import { Fraunces, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
+import { IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
 import { Toaster } from "sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ProjectProvider } from "@/stores/project-context";
 import "./globals.css";
 
-/* Display serif — H1/H2 only. UI — body/controls. Mono — data only. */
-const display = Fraunces({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-display",
-  display: "swap",
-});
-
+/* UI — body/controls. Mono — data only. */
 const plexSans = IBM_Plex_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
@@ -40,9 +33,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
-      <body
-        className={`${display.variable} ${plexSans.variable} ${plexMono.variable} font-sans`}
-      >
+      <body className={`${plexSans.variable} ${plexMono.variable} font-sans`}>
         {/* Skip navigation links — visible on focus for keyboard users */}
         <a
           href="#main-content"
