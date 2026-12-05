@@ -287,7 +287,7 @@ export default function EnrichmentConfigPage() {
       {/* ── Enrichment Configuration Card ─────────────────────────────────────── */}
       <div className="card-base p-6">
         <div className="mb-6">
-          <h2 className="font-display text-base font-medium">Enrichment Settings</h2>
+          <h2 className="text-base font-semibold">Enrichment Settings</h2>
           <p className="text-xs text-surface-400">
             Per-episode enrichment pipeline toggles
           </p>

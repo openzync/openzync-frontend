@@ -351,7 +351,7 @@ export function LabelSetBuilder({
                     {labels[section].map((label, index) => (
                       <li
                         key={`${label}-${index}`}
-                        className="inline-flex items-center gap-1 rounded-full border border-surface-700 bg-surface-950 py-0.5 pl-2.5 pr-1 text-xs text-surface-200"
+                        className="inline-flex items-center gap-1 rounded-md border border-surface-700 bg-surface-950 py-0.5 pl-2.5 pr-1 text-xs text-surface-200"
                       >
                         <span className="font-mono">{label}</span>
                         <button

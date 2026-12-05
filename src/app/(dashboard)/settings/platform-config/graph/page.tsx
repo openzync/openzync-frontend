@@ -261,7 +261,7 @@ export default function GraphConfigPage() {
       {/* ── Graph Configuration Card ──────────────────────────────────────────── */}
       <div className="card-base p-6">
         <div className="mb-6">
-          <h2 className="font-display text-base font-medium">Graph Settings</h2>
+          <h2 className="text-base font-semibold">Graph Settings</h2>
           <p className="text-xs text-surface-400">Knowledge graph search and traversal</p>
         </div>
 

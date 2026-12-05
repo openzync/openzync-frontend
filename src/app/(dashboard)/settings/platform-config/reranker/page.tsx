@@ -192,7 +192,7 @@ export default function RerankerConfigPage() {
     <div className="space-y-6">
       <div className="card-base p-6">
         <div className="mb-6">
-          <h2 className="font-display text-base font-medium">Reranker Settings</h2>
+          <h2 className="text-base font-semibold">Reranker Settings</h2>
           <p className="text-xs text-surface-400">Result re-ranking for improved relevance</p>
         </div>
 

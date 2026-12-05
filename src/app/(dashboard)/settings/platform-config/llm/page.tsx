@@ -446,7 +446,7 @@ export default function LlmConfigPage() {
       {/* ── LLM Backend Card ─────────────────────────────────────────────────── */}
       <div className="card-base p-6">
         <div className="mb-6">
-          <h2 className="font-display text-base font-medium">LLM Backend</h2>
+          <h2 className="text-base font-semibold">LLM Backend</h2>
           <p className="text-xs text-surface-400">Primary language model provider</p>
         </div>
 
@@ -708,7 +708,7 @@ export default function LlmConfigPage() {
       {!loading && (
         <div className="card-base p-6">
           <div className="mb-6">
-            <h2 className="font-display text-base font-medium">Prompt Caching</h2>
+            <h2 className="text-base font-semibold">Prompt Caching</h2>
             <p className="text-xs text-surface-400">Anthropic prompt caching</p>
           </div>
 

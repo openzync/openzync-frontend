@@ -102,7 +102,7 @@ export default function SetupPage() {
     return (
       <AuthLayout variant="features" tagline="Set up your platform root account">
         <div className="card-base p-6 text-center">
-          <h2 className="font-display text-xl font-medium mb-1">Can&apos;t reach the platform</h2>
+          <h2 className="text-xl font-semibold mb-1">Can&apos;t reach the platform</h2>
           <p className="text-sm text-surface-400 mb-6">
             The setup check failed. Make sure the backend is running, then retry.
           </p>
@@ -151,7 +151,7 @@ export default function SetupPage() {
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent-300/10">
             <ShieldCheck size={20} className="text-accent-300" />
           </div>
-          <h2 className="font-display text-xl font-medium">Create the root account</h2>
+          <h2 className="text-xl font-semibold">Create the root account</h2>
         </div>
         <p className="text-sm text-surface-400 mb-6">
           This is a one-time first-run step. You&apos;ll sign in as{" "}

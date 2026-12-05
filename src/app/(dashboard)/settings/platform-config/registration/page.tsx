@@ -124,7 +124,7 @@ export default function PlatformConfigRegistrationPage() {
       {/* ── Registration ──────────────────────────────────────────────────── */}
       <div className="card-base p-6">
         <div className="mb-6">
-          <h2 className="font-display text-base font-medium">Registration</h2>
+          <h2 className="text-base font-semibold">Registration</h2>
           <p className="text-xs text-surface-400">
             Who can create an account on this platform
           </p>

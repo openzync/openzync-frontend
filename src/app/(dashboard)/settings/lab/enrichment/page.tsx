@@ -142,7 +142,7 @@ export default function LabEnrichmentPage() {
       {/* ── Enrichment Gate Card ────────────────────────────────────────────── */}
       <div className="card-base p-6">
         <div className="mb-6">
-          <h2 className="font-display text-base font-medium">Enrichment Gate</h2>
+          <h2 className="text-base font-semibold">Enrichment Gate</h2>
           <p className="text-xs text-surface-400">
             Skip the LLM call for low-signal episodes
           </p>

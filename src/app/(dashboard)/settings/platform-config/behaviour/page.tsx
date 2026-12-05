@@ -181,7 +181,7 @@ export default function BehaviourConfigPage() {
       {/* ── Behaviour Configuration Card ──────────────────────────────────────── */}
       <div className="card-base p-6">
         <div className="mb-6">
-          <h2 className="font-display text-base font-medium">Behaviour Settings</h2>
+          <h2 className="text-base font-semibold">Behaviour Settings</h2>
           <p className="text-xs text-surface-400">
             Caching and audit behaviour
           </p>

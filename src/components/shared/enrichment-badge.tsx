@@ -127,7 +127,7 @@ export function EnrichmentBadge({
       aria-label={`Enrichment details: ${OVERALL_LABELS[overall]}`}
       title={tooltip}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium transition-colors",
+        "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium transition-colors",
         OVERALL_STYLES[overall],
       )}
     >
