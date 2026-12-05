@@ -14,7 +14,8 @@ import {
   ArrowUp,
 } from "lucide-react";
 import { cn, smartTimestamp } from "@/lib/utils";
-import { get, getMyConfig, ApiError } from "@/lib/api-client";
+import { get, getMyConfig, listSchemas, ApiError } from "@/lib/api-client";
+import { useApiQuery } from "@/hooks/use-api-query";
 import { useProject } from "@/stores/project-context";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
@@ -23,6 +24,10 @@ import {
   EnrichmentBadge,
 } from "@/components/shared/enrichment-badge";
 import { Button } from "@/components/ui/button";
+import {
+  ExtractionFields,
+  SchemaLabel,
+} from "@/components/schemas/extraction-fields";
 import { BlobCard, type BlobCardData } from "@/components/shared/blob-card";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
@@ -247,6 +252,16 @@ export function SessionMessages({
   // Effective enrichment toggles, fetched once per page (all-ON fallback
   // mirrors the backend default for keys missing from the effective view).
   const [toggles, setToggles] = useState<Record<string, boolean>>({});
+
+  // Schema-name resolution for the Structured section (ordering + label) —
+  // non-fatal display join, same as the extractions page: error/loading
+  // never read, unresolved ids fall back to a short mono id.
+  const schemasQuery = useApiQuery((signal) =>
+    listSchemas({ type: "structured" }, { signal }),
+  );
+  const schemaById = new Map(
+    (schemasQuery.data?.data ?? []).map((s) => [s.id, s]),
+  );
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
@@ -554,6 +569,9 @@ export function SessionMessages({
               const isSysTool = isSystemOrTool(msg.role);
               const key = messageKey(msg);
               const detail = msg.id !== undefined ? details[msg.id] : undefined;
+              const structuredSchema = detail?.structured?.schema_id
+                ? schemaById.get(detail.structured.schema_id)
+                : undefined;
 
               if (isSysTool) {
                 return (
@@ -750,9 +768,22 @@ export function SessionMessages({
                             emptyText="No structured extractions yet."
                           >
                             {detail?.structured && (
-                              <pre className="overflow-x-auto rounded border border-surface-700 bg-surface-800 p-2 font-mono text-[11px] text-surface-200">
-                                {JSON.stringify(detail?.structured?.data ?? {}, null, 2)}
-                              </pre>
+                              <div>
+                                {detail.structured.schema_id && (
+                                  <div className="mb-1">
+                                    <SchemaLabel
+                                      schema={structuredSchema ?? null}
+                                      schemaId={detail.structured.schema_id}
+                                    />
+                                  </div>
+                                )}
+                                <ExtractionFields
+                                  data={detail.structured.data ?? {}}
+                                  schema={structuredSchema ?? null}
+                                  variant="full"
+                                  density="small"
+                                />
+                              </div>
                             )}
                           </EnrichmentSection>
                         </div>

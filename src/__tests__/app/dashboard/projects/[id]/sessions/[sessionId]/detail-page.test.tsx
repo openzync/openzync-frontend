@@ -48,6 +48,51 @@ vi.mock("@/lib/api-client", () => ({
     }
     return Promise.resolve({});
   }),
+  // The overview preview now joins extractions to schemas for a name Badge
+  // + compact summary. Mock all three list fns the page imports (previously
+  // absent — queries failed silently into empty previews). One resolved
+  // schema, one unresolved schema_id to cover the SchemaLabel fallback.
+  listSchemas: vi.fn().mockResolvedValue({
+    data: [
+      {
+        id: "11111111-2222-3333-4444-555555555555",
+        name: "Invoice Schema",
+        json_schema: {
+          type: "object",
+          properties: {
+            customer_name: { type: "string" },
+            priority_score: { type: "number" },
+          },
+        },
+      },
+    ],
+    total: 1,
+  }),
+  listSessionClassifications: vi.fn().mockResolvedValue({
+    data: [],
+    total: 0,
+    next_cursor: null,
+    has_more: false,
+  }),
+  listSessionExtractions: vi.fn().mockResolvedValue({
+    items: [
+      {
+        id: "ext-1",
+        schema_id: "11111111-2222-3333-4444-555555555555",
+        data: { customer_name: "Ada Lovelace", priority_score: 9 },
+        created_at: "2025-01-01T00:00:03Z",
+      },
+      {
+        id: "ext-2",
+        schema_id: "abcdef00-unresolved-schema",
+        data: { customer_name: "Grace Hopper" },
+        created_at: "2025-01-01T00:00:04Z",
+      },
+    ],
+    total: 2,
+    next_cursor: null,
+    has_more: false,
+  }),
   ApiError: class ApiError extends Error {},
 }));
 
@@ -73,6 +118,24 @@ describe("SessionDetailPage", () => {
     expect(
       screen.queryByText(/Select a tab above to view session data/i),
     ).not.toBeInTheDocument();
+  });
+
+  // New intended UX: resolved schema renders as a name Badge and data as a
+  // compact humanized summary; unresolved schema falls back to a truncated
+  // mono id — never the old `Schema: <uuid>` line or raw JSON.stringify copy.
+  it("renders the extractions preview with schema Badge + compact summary (not raw JSON/uuid)", async () => {
+    render(<SessionDetailPage />);
+
+    expect(await screen.findByText("Invoice Schema")).toBeInTheDocument();
+    expect(
+      screen.getByText("Customer Name: Ada Lovelace • Priority Score: 9"),
+    ).toBeInTheDocument();
+    // SchemaLabel fallback for the unresolved id: first 8 chars only.
+    expect(screen.getByText("abcdef00")).toBeInTheDocument();
+    expect(screen.getByText("Customer Name: Grace Hopper")).toBeInTheDocument();
+    expect(screen.queryByText(/Schema:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/11111111-2222/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/"customer_name"/)).not.toBeInTheDocument();
   });
 
   // The tab bar moved to the [sessionId] layout (it owns the header + tabs
