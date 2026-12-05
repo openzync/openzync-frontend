@@ -7,7 +7,6 @@ import {
   truncateId,
   copyToClipboard,
   actionLabel,
-  formatNumber,
   formatFileSize,
   mimeToIcon,
 } from "@/lib/utils";
@@ -129,13 +128,16 @@ describe("actionLabel", () => {
   });
 });
 
-describe("formatNumber", () => {
-  it('returns "—" for null/undefined', () => {
-    expect(formatNumber(null)).toBe("—");
-    expect(formatNumber(undefined)).toBe("—");
+describe("compact number display (Intl, cf. stat-card/charts)", () => {
+  const compactFmt = new Intl.NumberFormat("en", { notation: "compact" });
+  it("renders small numbers exactly", () => {
+    expect(compactFmt.format(999)).toBe("999");
   });
-  it("formats numbers with locale separators", () => {
-    expect(formatNumber(1234)).toBe("1,234");
+  it("compacts thousands", () => {
+    expect(compactFmt.format(1234)).toBe("1.2K");
+  });
+  it("compacts millions", () => {
+    expect(compactFmt.format(5_242_880)).toBe("5.2M");
   });
 });
 

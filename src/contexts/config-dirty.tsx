@@ -36,13 +36,14 @@ export function ConfigDirtyProvider({ children }: { children: ReactNode }) {
 
   // Any route change discards the guard — the page that owned the unsaved
   // changes is gone (browser back, sidebar Leave, tab switch all land here).
-  // Render-phase adjustment so no effect/lint suppression is needed.
   const [routedFrom, setRoutedFrom] = useState(pathname);
-  if (pathname !== routedFrom) {
-    setRoutedFrom(pathname);
-    setIsDirty(false);
-    setPendingHref(null);
-  }
+  useEffect(() => {
+    if (pathname !== routedFrom) {
+      setRoutedFrom(pathname);
+      setIsDirty(false);
+      setPendingHref(null);
+    }
+  }, [pathname, routedFrom]);
 
   useEffect(() => {
     if (!isDirty) return;

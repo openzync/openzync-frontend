@@ -119,14 +119,6 @@ export function actionLabel(action: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-// ─── Number helpers ───────────────────────────────────────────────────────────
-
-/** Format a number with locale separators (e.g. 1,234) */
-export function formatNumber(n: number | null | undefined): string {
-  if (n === null || n === undefined) return "—";
-  return n.toLocaleString();
-}
-
 // ─── File helpers ──────────────────────────────────────────────────────────────
 
 /**

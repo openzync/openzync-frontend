@@ -9,7 +9,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
-import { formatCompact } from "@/lib/format";
+
+const compactFmt = new Intl.NumberFormat("en", { notation: "compact" });
 
 // ═══ Shared helpers ════════════════════════════════════════════════════════════
 
@@ -33,6 +34,15 @@ export function abbrevDate(dateStr: string): string {
 export function cssVar(name: string): string {
   if (typeof window === "undefined") return "#78A9F2";
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#78A9F2";
+}
+
+/** Resolve a set of CSS vars once (legend swatches) — one lookup per name, not per row per render. */
+export function resolveCssVars(names: readonly string[]): Map<string, string> {
+  const resolved = new Map<string, string>();
+  for (const name of names) {
+    if (!resolved.has(name)) resolved.set(name, cssVar(name));
+  }
+  return resolved;
 }
 
 // ═══ Sizing ════════════════════════════════════════════════════════════════════
@@ -120,7 +130,7 @@ function useChartNav(count: number, ariaLabel: string): ChartNav {
 const PAD = { top: 16, right: 12, bottom: 36, left: 44 };
 
 function tickText(tick: number): string {
-  return formatCompact(tick);
+  return compactFmt.format(tick);
 }
 
 /** Mean labels keep one decimal so fractional averages still read honestly. */
@@ -161,7 +171,7 @@ interface TooltipRow {
 
 /** Default main tooltip value: compact + exact for >=1000, exact otherwise. */
 function defaultTooltipValue(v: number): string {
-  return v >= 1000 ? `${formatCompact(v)} (${v.toLocaleString()})` : v.toLocaleString();
+  return v >= 1000 ? `${compactFmt.format(v)} (${v.toLocaleString()})` : v.toLocaleString();
 }
 
 function ChartTooltip({
@@ -390,9 +400,9 @@ export interface BarChartProps<T> {
   tooltipShowYear?: boolean;
   /** Dashed per-series mean line + per-series avg tooltip rows (default true). Hidden when empty or all-zero. */
   showMean?: boolean;
-  /** Compact formatter for y-axis tick labels (default formatCompact — k/M/B). */
+  /** Compact formatter for y-axis tick labels (default Intl compact — k/M/B). */
   formatTick?: (n: number) => string;
-  /** Formatter for the per-series avg tooltip rows + aria-label suffix (default meanTick — formatCompact with 1-decimal means). */
+  /** Formatter for the per-series avg tooltip rows + aria-label suffix (default meanTick — Intl compact with 1-decimal means). */
   formatMean?: (v: number) => string;
   /** Formatter for the main tooltip value rows (default compact + exact for >=1000, exact otherwise). */
   formatTooltipValue?: (v: number) => string;

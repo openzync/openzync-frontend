@@ -1,7 +1,8 @@
 import type { LucideIcon } from "lucide-react";
 import { TrendingUp, TrendingDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatCompact } from "@/lib/format";
+
+const compactFmt = new Intl.NumberFormat("en", { notation: "compact" });
 
 interface StatCardProps {
   label: string;
@@ -31,7 +32,7 @@ export function StatCard({
 }: StatCardProps) {
   // Numbers render compact with the exact value as hover title (explicit
   // title wins); strings pass through untouched; null renders as em-dash.
-  const display = typeof value === "number" ? formatCompact(value) : (value ?? "—");
+  const display = typeof value === "number" ? compactFmt.format(value) : (value ?? "—");
   const resolvedTitle = title ?? (typeof value === "number" ? value.toLocaleString() : undefined);
   const Component = onClick ? "button" : "div";
   return (

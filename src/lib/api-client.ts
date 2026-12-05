@@ -3,7 +3,8 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 //
 // Every API call in the frontend goes through this module.
-//   - Reads NEXT_PUBLIC_API_URL from env (fallback: "" — same-origin relative URLs)
+//   - Runtime /config.json overrides the NEXT_PUBLIC_API_URL build-time
+//     fallback ("" — same-origin relative URLs) so one image serves all envs
 //   - Injects Authorization header from the in-memory access token; the
 //     backend session rides httpOnly cookies (`credentials: "include"` on
 //     every fetch). Both tokens live ONLY in module memory — nothing is
@@ -19,7 +20,29 @@
 // Never hardcode the base URL in a page file again.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const API_BASE: string = process.env.NEXT_PUBLIC_API_URL ?? "";
+let API_BASE: string = process.env.NEXT_PUBLIC_API_URL ?? "";
+
+// Runtime config for same-image multi-env deploys: /config.json (written at
+// container start) overrides the build-time NEXT_PUBLIC_API_URL fallback.
+// Loaded once, lazily, before the first request — early callers await the
+// same promise. Missing/unparseable file keeps the build-time fallback.
+let _configPromise: Promise<string> | null = null;
+
+function ensureRuntimeConfig(): Promise<string> {
+  if (typeof window === "undefined") return Promise.resolve(API_BASE);
+  _configPromise ??= fetch("/config.json", { cache: "no-store" })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((cfg: unknown) => {
+      const apiUrl =
+        cfg !== null && typeof cfg === "object" && "apiUrl" in cfg
+          ? (cfg as { apiUrl: unknown }).apiUrl
+          : null;
+      if (typeof apiUrl === "string" && apiUrl.length > 0) API_BASE = apiUrl;
+      return API_BASE;
+    })
+    .catch(() => API_BASE);
+  return _configPromise;
+}
 
 /**
  * Single-flight token refresh: concurrent 401s share one in-flight promise
@@ -227,7 +250,8 @@ async function refreshAccessToken(): Promise<string | null> {
 
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/v1/auth/refresh`, {
+    const base = await ensureRuntimeConfig();
+    res = await fetch(`${base}/v1/auth/refresh`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
@@ -455,7 +479,7 @@ async function request<T>(
   const BYPASS_CACHE_PATHS = new Set(["/v1/auth/me", "/v1/me/config"]);
   const cacheable =
     method === "GET" && !skipAuthRetry && !BYPASS_CACHE_PATHS.has(path.split("?")[0]);
-  const url = `${API_BASE}${path}`;
+  const url = `${await ensureRuntimeConfig()}${path}`;
   if (cacheable) {
     const cached = getCacheGet(url);
     if (cached !== undefined) return cached as T;
@@ -616,7 +640,7 @@ async function uploadWithBlobs<T>(
   files: File[],
   opts?: Pick<RequestOptions, "signal">,
 ): Promise<T> {
-  const url = `${API_BASE}${path}`;
+  const url = `${await ensureRuntimeConfig()}${path}`;
   invalidateProjectCacheForPath(path); // multipart upload mutates server state — same rule as request()
   const headers = getAuthHeaders();
   // No Content-Type header — let the browser set the multipart boundary.
@@ -764,8 +788,6 @@ export interface MyConfigResponse {
   override: Record<string, unknown>;
   /** Merged user ⊕ system view actually applied. */
   effective: Record<string, unknown>;
-  /** Fields managed at the system level (read-only for this caller). */
-  system_managed_fields?: string[];
 }
 
 /** GET /v1/me/config — the caller's personal config overrides (canonical; no alias). */

@@ -15,7 +15,15 @@ vi.mock("next/navigation", () => ({
 }));
 
 const mockFetch = vi.fn();
-globalThis.fetch = mockFetch;
+// /config.json runtime-config bootstrap must not consume queued API mocks.
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input).endsWith("/config.json"))
+    return new Response("{}", {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  return mockFetch(input as RequestInfo, init);
+}) as typeof fetch;
 
 function signupResponse(body: unknown, status = 201) {
   return new Response(JSON.stringify(body), {

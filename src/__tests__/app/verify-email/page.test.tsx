@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import VerifyEmailPage from "@/app/verify-email/page";
 
@@ -16,7 +16,15 @@ vi.mock("next/navigation", () => ({
 }));
 
 const mockFetch = vi.fn();
-globalThis.fetch = mockFetch;
+// /config.json runtime-config bootstrap must not consume queued API mocks.
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  if (String(input).endsWith("/config.json"))
+    return new Response("{}", {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  return mockFetch(input as RequestInfo, init);
+}) as typeof fetch;
 
 beforeEach(() => {
   mockSearchParams = new URLSearchParams("email=new@example.com");
@@ -109,7 +117,9 @@ describe("VerifyEmailPage", () => {
     await user.type(screen.getByPlaceholderText("000000"), "123456");
     await user.click(screen.getByRole("button", { name: "Verify Email" }));
 
-    expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+    });
     const { getAccessToken, hasRefreshCredential } = await import("@/lib/api-client");
     expect(getAccessToken()).toBe("access-token");
     expect(localStorage.getItem("mg_access_token")).toBeNull();

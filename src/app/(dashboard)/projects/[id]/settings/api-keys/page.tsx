@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { get, post, del, ApiError } from "@/lib/api-client";
 import { timeAgo, formatDate, copyToClipboard } from "@/lib/utils";
 import { useProject } from "@/stores/project-context";
-import { useUser, ALL_PERMISSIONS } from "@/contexts/user-context";
+import { useUser, PROJECT_PERMISSIONS } from "@/contexts/user-context";
 import { useApiQuery } from "@/hooks/use-api-query";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -89,8 +89,8 @@ function ProjectApiKeysInner() {
   // Create dialog
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
-  // Pre-check the member defaults; sent explicitly — the server does NOT
-  // default an empty list to admin/full access.
+  // Pre-check the member defaults; the checked list is sent verbatim — an
+  // empty selection is blocked client-side and never sent.
   const [newPermissions, setNewPermissions] = useState<string[]>([
     "project:read",
     "project:write",
@@ -107,7 +107,7 @@ function ProjectApiKeysInner() {
   // ── Create key ─────────────────────────────────────────────────────────────
 
   const handleCreate = async () => {
-    if (!newName.trim() || !project?.id) return;
+    if (!newName.trim() || !project?.id || newPermissions.length === 0) return;
     setCreating(true);
     try {
       const result = await post<ApiKeyCreateResponse>(
@@ -304,7 +304,7 @@ function ProjectApiKeysInner() {
           ) : (
             <>
               <Button variant="secondary" size="sm" onClick={closeCreate}>Cancel</Button>
-              <Button variant="primary" size="sm" onClick={handleCreate} loading={creating} disabled={!newName.trim()}>
+              <Button variant="primary" size="sm" onClick={handleCreate} loading={creating} disabled={!newName.trim() || newPermissions.length === 0}>
                 Create
               </Button>
             </>
@@ -325,14 +325,14 @@ function ProjectApiKeysInner() {
               />
             </Field>
 
-            {/* Permission picker — the checked list is sent verbatim. The server
-                does NOT default an empty selection to admin/full access. */}
+            {/* Permission picker — the checked list is sent verbatim; an empty
+                selection is blocked client-side and never sent. */}
             <div>
               <span className="block text-sm font-medium text-surface-300 mb-1.5">
                 Permissions
               </span>
               <div className="space-y-1.5 rounded-lg border border-surface-800 bg-surface-950/50 p-3">
-                {ALL_PERMISSIONS.map((permission) => {
+                {PROJECT_PERMISSIONS.map((permission) => {
                   const checked = newPermissions.includes(permission);
                   return (
                     <label
@@ -357,8 +357,8 @@ function ProjectApiKeysInner() {
                 })}
               </div>
               <p className="text-xs text-surface-500 mt-1.5">
-                The checked permissions are granted explicitly — an empty selection
-                means no access, not full admin access.
+                The checked permissions are granted as selected, capped by your own
+                permissions — select at least one.
               </p>
             </div>
           </div>

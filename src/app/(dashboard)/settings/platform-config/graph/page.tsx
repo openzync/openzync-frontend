@@ -20,11 +20,12 @@ interface ConfigData {
   defaults: Record<string, unknown>;
 }
 
-type GraphBackend = "surrealdb" | "falkordb" | "none";
+type GraphBackend = "surrealdb" | "falkordb";
 type GraphSearchType = "hybrid" | "bm25" | "vector";
 
 interface FormState {
-  graph_backend: GraphBackend;
+  // null = disabled (sent as JSON null; the select maps it to/from "").
+  graph_backend: GraphBackend | null;
   graph_search_type: GraphSearchType;
   graph_max_traversal_depth: number;
 }
@@ -46,8 +47,12 @@ const FIELDS: (keyof FormState)[] = [
 const GRAPH_BACKEND_OPTIONS: { value: GraphBackend; label: string }[] = [
   { value: "falkordb", label: "FalkorDB" },
   { value: "surrealdb", label: "SurrealDB" },
-  { value: "none", label: "No graph backend" },
 ];
+
+// Disabled marker for the string-valued select: "" stands in for JSON null
+// (null = disabled on the wire). Kept out of GRAPH_BACKEND_OPTIONS so that
+// list stays the wire-valid backend values.
+const GRAPH_BACKEND_DISABLED_OPTION = { value: "", label: "No graph backend" };
 
 const SEARCH_TYPE_OPTIONS: { value: GraphSearchType; label: string }[] = [
   { value: "hybrid", label: "Hybrid (vector + keyword)" },
@@ -132,7 +137,14 @@ export default function GraphConfigPage() {
     const val = (field: string, fallback: unknown) =>
       (stored[field] as unknown) ?? (defaults[field] as unknown) ?? fallback;
     const current: FormState = {
-      graph_backend: val("graph_backend", "falkordb") as GraphBackend,
+      // Explicit null (disabled) must survive seeding: ?? would fall through
+      // to the default. Legacy "none" normalizes to null.
+      graph_backend:
+        stored["graph_backend"] === undefined
+          ? (val("graph_backend", "falkordb") as GraphBackend)
+          : stored["graph_backend"] === "none"
+            ? null
+            : (stored["graph_backend"] as GraphBackend | null),
       graph_search_type: val("graph_search_type", "hybrid") as GraphSearchType,
       graph_max_traversal_depth: val("graph_max_traversal_depth", 3) as number,
     };
@@ -147,8 +159,8 @@ export default function GraphConfigPage() {
   const showPostgresBanner = isPostgresSelected || isStoredPostgres;
 
   // Hide backends the server reports as unconfigured. Only SurrealDB can be
-  // hidden — FalkorDB and "No graph backend" are always shown. Null graphs
-  // (unknown) falls back to showing everything so the tab never breaks.
+  // hidden — FalkorDB is always shown. Null graphs (unknown) falls back to
+  // showing everything so the tab never breaks.
   const surrealHidden = graphs?.surrealdb?.configured === false;
   const visibleBackendOptions = GRAPH_BACKEND_OPTIONS.filter(
     (opt) => !(opt.value === "surrealdb" && surrealHidden),
@@ -165,9 +177,9 @@ export default function GraphConfigPage() {
 
   // Hint, don't enforce: warn when the selected backend reports unreachable.
   // Save always proceeds — the server 422 remains the only hard gate.
-  const selectedBackendKey = form.graph_backend as string;
+  const selectedBackendKey = form.graph_backend ?? "";
   const selectedBackendLabel =
-    GRAPH_BACKEND_OPTIONS.find((opt) => opt.value === selectedBackendKey)?.label ?? selectedBackendKey;
+    [...GRAPH_BACKEND_OPTIONS, GRAPH_BACKEND_DISABLED_OPTION].find((opt) => opt.value === selectedBackendKey)?.label ?? selectedBackendKey;
   const unreachableHint =
     graphs?.[selectedBackendKey]?.reachable === false
       ? `${selectedBackendLabel} appears unreachable — graph features may not update; contact your admin.`
@@ -295,9 +307,11 @@ export default function GraphConfigPage() {
                   <SimpleSelect
                     id="graph-backend"
                     className="flex-1"
-                    options={backendOptions}
-                    value={form.graph_backend}
-                    onValueChange={(value) => updateField("graph_backend", value as GraphBackend)}
+                    options={[...backendOptions, GRAPH_BACKEND_DISABLED_OPTION]}
+                    value={form.graph_backend ?? ""}
+                    onValueChange={(value) =>
+                      updateField("graph_backend", (value === "" ? null : value) as GraphBackend | null)
+                    }
                   />
                       {isFieldSet("graph_backend") && (
                         <Button
@@ -317,8 +331,8 @@ export default function GraphConfigPage() {
                 <p className="text-xs text-amber-400 mt-1">Will be reset on save</p>
               )}
 
-              {/* search type + traversal depth — hidden when backend is "none" */}
-              {form.graph_backend !== "none" && (
+              {/* search type + traversal depth — hidden when disabled (null) */}
+              {form.graph_backend !== null && (
                 <>
                   {/* graph_search_type */}
                   <div>
