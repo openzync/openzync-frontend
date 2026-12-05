@@ -26,7 +26,7 @@ export function Checkbox({
     <CheckboxPrimitive.Root
       checked={checked}
       className={cn(
-        "flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px]",
+        "flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-lg",
         "border border-surface-700 bg-surface-950 transition-colors duration-150 outline-none",
         "focus-visible:outline-2 focus-visible:outline-accent-300 focus-visible:outline-offset-2",
         "data-[state=checked]:border-brand-500 data-[state=checked]:bg-brand-500",

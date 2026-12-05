@@ -376,7 +376,7 @@ export default function SettingsPage() {
               <div className="flex items-center gap-3">
                 <h2 className="text-base font-semibold">Multi-Factor Authentication</h2>
                 {localMfaEnabled && (
-                  <span className="text-xs font-medium text-success bg-success/10 px-2 py-0.5 rounded-full border border-success/30 shrink-0">
+                  <span className="text-xs font-medium text-success bg-success/10 px-2 py-0.5 rounded-md border border-success/30 shrink-0">
                     Enabled
                   </span>
                 )}

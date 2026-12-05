@@ -558,7 +558,7 @@ export function SessionMessages({
               if (isSysTool) {
                 return (
                   <div key={key} className="flex justify-center">
-                    <div className="flex items-center gap-1.5 text-xs text-surface-500 bg-surface-800/40 px-3 py-1.5 rounded-full max-w-lg">
+                    <div className="flex items-center gap-1.5 text-xs text-surface-500 bg-surface-800/40 px-3 py-1.5 rounded-md max-w-lg">
                       <RoleIcon role={msg.role} />
                       <span className="capitalize font-medium text-surface-400">{msg.role}</span>
                       <span className="text-surface-600 mx-0.5">&middot;</span>
@@ -667,7 +667,7 @@ export function SessionMessages({
                                 <li
                                   key={String(e.id ?? e.name)}
                                   title={typeof e.summary === "string" ? e.summary : undefined}
-                                  className="inline-flex items-center gap-1 rounded-full border border-surface-700 bg-surface-800 px-2 py-0.5 text-xs text-surface-200"
+                                  className="inline-flex items-center gap-1 rounded-md border border-surface-700 bg-surface-800 px-2 py-0.5 text-xs text-surface-200"
                                 >
                                   {String(e.name ?? e.id)}
                                   {e.type && (

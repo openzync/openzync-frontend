@@ -380,7 +380,7 @@ function UsersPageInner() {
                     <TableCell>
                       <span className="font-mono text-xs text-white">{user.external_id}</span>
                       {isSelf && (
-                        <span className="ml-2 rounded-full bg-brand-500/10 px-1.5 py-0.5 text-[10px] font-medium text-brand-300">you</span>
+                        <span className="ml-2 rounded-md bg-brand-500/10 px-1.5 py-0.5 text-[10px] font-medium text-brand-300">you</span>
                       )}
                     </TableCell>
                     <TableCell className="text-surface-200">

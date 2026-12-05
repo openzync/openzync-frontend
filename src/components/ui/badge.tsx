@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 // ─── Variants ─────────────────────────────────────────────────────────────────
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium transition-colors duration-150",
+  "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium transition-colors duration-150",
   {
     variants: {
       variant: {

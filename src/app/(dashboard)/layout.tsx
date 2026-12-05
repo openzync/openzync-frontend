@@ -376,7 +376,7 @@ function Sidebar({
                 {invitationBadge !== null && !collapsed && (
                   <span
                     aria-label={`${invitationBadge} pending invitations`}
-                    className="ml-auto shrink-0 rounded-full bg-brand-500 px-1.5 py-0.5 text-[0.68rem] font-semibold leading-none text-white"
+                    className="ml-auto shrink-0 rounded-md bg-brand-500 px-1.5 py-0.5 text-[0.68rem] font-semibold leading-none text-white"
                   >
                     {invitationBadge}
                   </span>
@@ -578,7 +578,7 @@ function Sidebar({
                 {invitationBadge !== null && !collapsed && (
                   <span
                     aria-label={`${invitationBadge} pending invitations`}
-                    className="ml-auto shrink-0 rounded-full bg-brand-500 px-1.5 py-0.5 text-[0.68rem] font-semibold leading-none text-white"
+                    className="ml-auto shrink-0 rounded-md bg-brand-500 px-1.5 py-0.5 text-[0.68rem] font-semibold leading-none text-white"
                   >
                     {invitationBadge}
                   </span>

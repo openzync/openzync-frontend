@@ -800,7 +800,7 @@ export default function UserDetailPage() {
                     })
                   }
                   className={cn(
-                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                    "rounded-md border px-3 py-1 text-xs font-medium transition-colors",
                     active
                       ? "border-brand-500/40 bg-brand-500/10 text-brand-300"
                       : "border-surface-700 bg-surface-900 text-surface-400 hover:text-surface-200",
