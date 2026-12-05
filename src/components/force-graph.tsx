@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { get } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
-import { cssVar } from "@/components/shared/charts";
+import { cssVar, resolveCssVars } from "@/components/shared/charts";
 
 // ╔══════════════════════════════════════════════════════════════════════════════╗
 // ║ Public Types                                                                ║
@@ -371,16 +371,14 @@ export function ForceGraph({
 
   // Legend swatches — resolve ink tokens once per mount instead of
   // calling getComputedStyle per row per render.
-  const legendColors = useMemo(() => {
-    const resolved = new Map<string, string>();
-    for (const entry of ENTITY_TYPE_LEGEND) {
-      if (!resolved.has(entry.colorVar)) resolved.set(entry.colorVar, cssVar(entry.colorVar));
-    }
-    if (!resolved.has(DEFAULT_NODE_COLOR_VAR)) {
-      resolved.set(DEFAULT_NODE_COLOR_VAR, cssVar(DEFAULT_NODE_COLOR_VAR));
-    }
-    return resolved;
-  }, []);
+  const legendColors = useMemo(
+    () =>
+      resolveCssVars([
+        ...ENTITY_TYPE_LEGEND.map((entry) => entry.colorVar),
+        DEFAULT_NODE_COLOR_VAR,
+      ]),
+    [],
+  );
 
   // ── Fetch node detail when selected ────────────────────────────────────
   useEffect(() => {

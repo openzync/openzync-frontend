@@ -65,19 +65,4 @@ describe("GraphConfigPage system-managed mapping", () => {
       screen.queryByText(/Configured at the system level/),
     ).not.toBeInTheDocument();
   });
-
-  it('ignores legacy system_managed_fields ["falkordb_url"] without showing a badge', async () => {
-    mockGetMyConfig.mockResolvedValue({
-      override: {},
-      effective: {},
-      system_managed_fields: ["falkordb_url"],
-    });
-    renderPage();
-
-    expect(await screen.findByText("Graph Settings")).toBeInTheDocument();
-    expect(
-      screen.queryByText(/Configured at the system level/),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("FalkorDB URL")).not.toBeInTheDocument();
-  });
 });

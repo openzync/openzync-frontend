@@ -376,6 +376,7 @@ export default function UserDetailPage() {
   const [generating, setGenerating] = useState(false);
   const [polling, setPolling] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const tickRef = useRef(false);
   const pollStartRef = useRef<number>(0);
   const initialUpdatedAtRef = useRef<string | null>(null);
 
@@ -474,12 +475,16 @@ export default function UserDetailPage() {
       await post(`/v1/users/${userId}/summary`);
 
       toast.success("Summary generation started. Check back in a few moments.");
-      // Start polling
+      // Start polling — clear any stale interval so a double-click can't
+      // stack two timers (button is also disabled while polling).
+      if (pollRef.current) clearInterval(pollRef.current);
       initialUpdatedAtRef.current = summary?.updated_at ?? null;
       pollStartRef.current = Date.now();
       setPolling(true);
 
       pollRef.current = setInterval(async () => {
+        if (tickRef.current) return; // prior tick still awaiting — skip overlap
+        tickRef.current = true;
         try {
           const pollData = await get<UserSummaryResponse>(`/v1/users/${userId}/summary`);
           if (pollData.updated_at !== initialUpdatedAtRef.current) {
@@ -494,6 +499,8 @@ export default function UserDetailPage() {
             `[users/[id]] summary poll failed for user ${userId}; will retry next interval`,
             err,
           );
+        } finally {
+          tickRef.current = false;
         }
 
         // Timeout check

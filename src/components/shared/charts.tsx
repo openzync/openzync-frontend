@@ -36,6 +36,15 @@ export function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#78A9F2";
 }
 
+/** Resolve a set of CSS vars once (legend swatches) — one lookup per name, not per row per render. */
+export function resolveCssVars(names: readonly string[]): Map<string, string> {
+  const resolved = new Map<string, string>();
+  for (const name of names) {
+    if (!resolved.has(name)) resolved.set(name, cssVar(name));
+  }
+  return resolved;
+}
+
 // ═══ Sizing ════════════════════════════════════════════════════════════════════
 
 /**

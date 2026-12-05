@@ -243,16 +243,25 @@ function AuditLogInner() {
           const projectsRaw = await get<unknown>("/v1/projects");
           const projects = extractList<{ id: string }>(projectsRaw);
           if (cancelled) return;
-          // Parallel fetch — allSettled preserves project order for the
-          // fulfilled results, so the actor list stays stable. A 403 on one
-          // project no longer kills the whole list.
-          const results = await Promise.allSettled(
-            projects.map((p) =>
-              get<{ data: Array<{ id: string; name: string | null; prefix: string }> }>(
-                `/v1/projects/${p.id}/api-keys`
+          // Bound fan-out: ≤5 in flight so a many-project workspace doesn't
+          // fire one GET per project at once (same chunk rationale as
+          // graph/page.tsx idChunks — each chunk is an independent read).
+          // allSettled preserves project order; a 403 on one project no
+          // longer kills the whole list.
+          const results: PromiseSettledResult<{
+            data: Array<{ id: string; name: string | null; prefix: string }>;
+          }>[] = [];
+          for (let i = 0; i < projects.length; i += 5) {
+            if (cancelled) return;
+            const batch = await Promise.allSettled(
+              projects.slice(i, i + 5).map((p) =>
+                get<{ data: Array<{ id: string; name: string | null; prefix: string }> }>(
+                  `/v1/projects/${p.id}/api-keys`
+                )
               )
-            )
-          );
+            );
+            results.push(...batch);
+          }
           if (cancelled) return;
           const allKeys: ActorOption[] = results.flatMap((r) =>
             r.status === "fulfilled"

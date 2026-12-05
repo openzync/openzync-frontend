@@ -25,6 +25,11 @@ export const ALL_PERMISSIONS = [
   "platform:manage",
 ] as const;
 
+/** Project-scoped permission subset — the only permissions an API key may carry. */
+export const PROJECT_PERMISSIONS = ALL_PERMISSIONS.filter((p) =>
+  p.startsWith("project:"),
+);
+
 export type Permission = (typeof ALL_PERMISSIONS)[number];
 
 export interface CurrentUser {

@@ -106,19 +106,37 @@ function emptyDetail(loading: boolean): EpisodeDetail {
 /** GET that maps 404 → null (not yet enriched); other failures → error note. */
 async function fetchOptional<T>(
   path: string,
+  signal?: AbortSignal,
 ): Promise<{ data: T | null; error: string | null }> {
   try {
-    const data = await get<T>(path);
+    const data = await get<T>(path, signal ? { signal } : undefined);
     return { data, error: null };
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
       return { data: null, error: null };
     }
+    // Collapse/unmount abort is intentional — caller drops it, not an error.
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
     return {
       data: null,
       error: err instanceof Error ? err.message : "Failed to load",
     };
   }
+}
+
+/** Cap cached episode details at 20 entries (LRU by insertion order). */
+const DETAIL_LRU_CAP = 20;
+function withDetailCap(
+  prev: Record<string, EpisodeDetail>,
+  id: string,
+  detail: EpisodeDetail,
+): Record<string, EpisodeDetail> {
+  const next = { ...prev, [id]: detail };
+  const keys = Object.keys(next);
+  if (keys.length > DETAIL_LRU_CAP) {
+    for (const k of keys.slice(0, keys.length - DETAIL_LRU_CAP)) delete next[k];
+  }
+  return next;
 }
 
 // ─── Enrichment detail panel ─────────────────────────────────────────────────
@@ -259,30 +277,46 @@ export function SessionMessages({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [details, setDetails] = useState<Record<string, EpisodeDetail>>({});
   const inflight = useRef<Set<string>>(new Set());
+  const detailControllers = useRef(new Map<string, AbortController>());
+
+  // Collapse/unmount cancels the in-flight detail fetch via AbortController.
+  useEffect(() => {
+    const controllers = detailControllers.current;
+    return () => {
+      for (const c of controllers.values()) c.abort();
+      controllers.clear();
+      inflight.current.clear();
+    };
+  }, []);
 
   const loadEpisodeDetail = useCallback(
     async (episodeId: string) => {
       if (!projectId || !sessionId || inflight.current.has(episodeId)) return;
       inflight.current.add(episodeId);
+      const controller = new AbortController();
+      detailControllers.current.set(episodeId, controller);
+      const { signal } = controller;
       setDetails((prev) =>
-        prev[episodeId] ? prev : { ...prev, [episodeId]: emptyDetail(true) },
+        prev[episodeId] ? prev : withDetailCap(prev, episodeId, emptyDetail(true)),
       );
       try {
         const base = `/v1/projects/${projectId}/sessions/${sessionId}`;
         const [classification, structured, facts, entities] = await Promise.all([
-          fetchOptional<ClassificationLite>(`${base}/classifications/${episodeId}`),
-          fetchOptional<StructuredLite>(`${base}/structured-extractions/${episodeId}`),
+          fetchOptional<ClassificationLite>(`${base}/classifications/${episodeId}`, signal),
+          fetchOptional<StructuredLite>(`${base}/structured-extractions/${episodeId}`, signal),
           fetchOptional<{ data?: FactLite[] }>(
             `${base}/facts?episode_id=${episodeId}&limit=50`,
+            signal,
           ),
           fetchOptional<{ data?: { items?: EntityLite[] } | EntityLite[] }>(
             `/v1/projects/${projectId}/graph/nodes?episode_id=${episodeId}&limit=50`,
+            signal,
           ),
         ]);
+        if (signal.aborted) return;
         const entityEnvelope = entities.data?.data;
-        setDetails((prev) => ({
-          ...prev,
-          [episodeId]: {
+        setDetails((prev) =>
+          withDetailCap(prev, episodeId, {
             loading: false,
             classification: classification.data,
             structured: structured.data,
@@ -299,10 +333,15 @@ export function SessionMessages({
               ...(facts.error ? { facts: facts.error } : {}),
               ...(entities.error ? { entities: entities.error } : {}),
             },
-          },
-        }));
+          }),
+        );
+      } catch {
+        // Abort on collapse/unmount — not an error, just drop it.
       } finally {
         inflight.current.delete(episodeId);
+        if (detailControllers.current.get(episodeId) === controller) {
+          detailControllers.current.delete(episodeId);
+        }
       }
     },
     [projectId, sessionId],
@@ -313,6 +352,12 @@ export function SessionMessages({
       const key = messageKey(msg);
       const next = !expanded[key];
       setExpanded((prev) => ({ ...prev, [key]: next }));
+      if (!next && msg.id) {
+        detailControllers.current.get(msg.id)?.abort();
+        detailControllers.current.delete(msg.id);
+        inflight.current.delete(msg.id);
+        return;
+      }
       if (next && msg.id && !details[msg.id]) {
         void loadEpisodeDetail(msg.id);
       }
