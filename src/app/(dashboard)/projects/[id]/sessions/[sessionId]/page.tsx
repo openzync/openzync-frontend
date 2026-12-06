@@ -17,6 +17,7 @@ import {
 import {
   get,
   ApiError,
+  listSchemas,
   listSessionClassifications,
   listSessionExtractions,
   type SessionClassificationListResponse,
@@ -30,6 +31,10 @@ import { CopyButton } from "@/components/shared/copy-button";
 import { MetadataRow } from "@/components/shared/metadata-row";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/shared/skeleton";
+import {
+  ExtractionFields,
+  SchemaLabel,
+} from "@/components/schemas/extraction-fields";
 import type { GraphNodeData, GraphEdgeData } from "@/components/force-graph";
 
 // d3 is heavy and browser-only — load the graph lazily, client-side.
@@ -235,9 +240,22 @@ export default function SessionDetailPage() {
       listSessionExtractions(projectId as string, sessionId, undefined, {
         signal,
       }),
-    { enabled: previewEnabled },
+    {
+      enabled: previewEnabled,
+      refreshKey: `${projectId}:${sessionId}`,
+    },
   );
   const extractions = (extractionsQuery.data?.items ?? []).slice(0, 3);
+
+  // Schema names for the Extractions preview — non-fatal display join: its
+  // error/loading state is never read, so it cannot gate the preview
+  // (unresolved ids fall back to a short mono id below).
+  const schemasQuery = useApiQuery((signal) =>
+    listSchemas({ type: "structured" }, { signal }),
+  );
+  const schemaById = new Map(
+    (schemasQuery.data?.data ?? []).map((s) => [s.id, s]),
+  );
 
   // Scoped server-side via ?session_id=; the client filter stays as a fallback
   // in case the backend ignores the param (backend may return project-wide).
@@ -548,22 +566,29 @@ export default function SessionDetailPage() {
         >
           {(items) => (
             <div>
-              {items.map((ext) => (
-                <div
-                  key={ext.id}
-                  className="border-b border-surface-800 py-2 last:border-0"
-                >
-                  <p className="text-sm text-surface-200">
-                    Schema:{" "}
-                    <span className="font-mono text-xs">
-                      {ext.schema_id ?? "none"}
-                    </span>
-                  </p>
-                  <p className="truncate text-xs text-surface-500">
-                    {JSON.stringify(ext.data)}
-                  </p>
-                </div>
-              ))}
+              {items.map((ext) => {
+                const schema = ext.schema_id
+                  ? schemaById.get(ext.schema_id)
+                  : undefined;
+                return (
+                  <div
+                    key={ext.id}
+                    className="border-b border-surface-800 py-2 last:border-0"
+                  >
+                    <div className="mb-1">
+                      <SchemaLabel
+                        schema={schema ?? null}
+                        schemaId={ext.schema_id}
+                      />
+                    </div>
+                    <ExtractionFields
+                      data={ext.data}
+                      schema={schema ?? null}
+                      variant="compact"
+                    />
+                  </div>
+                );
+              })}
             </div>
           )}
         </PreviewBody>

@@ -922,19 +922,22 @@ export interface SchemaTemplate {
 }
 
 /** GET /v1/admin/schemas — list schemas for the user, optional filters. */
-export function listSchemas(params?: {
-  type?: ExtractionSchemaType;
-  is_active?: boolean;
-  sort_by?: string;
-  sort_dir?: SortDirection;
-}): Promise<ExtractionSchemaListResponse> {
+export function listSchemas(
+  params?: {
+    type?: ExtractionSchemaType;
+    is_active?: boolean;
+    sort_by?: string;
+    sort_dir?: SortDirection;
+  },
+  opts?: VerbOptions,
+): Promise<ExtractionSchemaListResponse> {
   const query = new URLSearchParams();
   if (params?.type) query.set("type", params.type);
   if (params?.is_active !== undefined) query.set("is_active", String(params.is_active));
   if (params?.sort_by) query.set("sort_by", params.sort_by);
   if (params?.sort_dir) query.set("sort_dir", params.sort_dir);
   const suffix = query.size ? `?${query}` : "";
-  return get<ExtractionSchemaListResponse>(`/v1/admin/schemas${suffix}`);
+  return get<ExtractionSchemaListResponse>(`/v1/admin/schemas${suffix}`, opts);
 }
 
 /** GET /v1/admin/schemas/{id} — single schema scoped to the user. */
