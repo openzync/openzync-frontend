@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { post, normalizeEmail, isValidEmail } from "@/lib/api-client";
 import { getPasswordStrength } from "@/lib/password-strength";
 import { AuthLayout } from "@/components/shared/auth-layout";
@@ -41,7 +41,6 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
   // While the handoff runs, render nothing — the form below is signup-only.
   // Placed after all hooks: an earlier return would break hook order.
   if (inviteToken) return null;
@@ -60,17 +59,19 @@ export default function SignupPage() {
 
     try {
       // Pre-auth: 401 must surface as an error message, never refresh/redirect.
-      const data = await post<{ email?: string; status?: string; message?: string }>(
+      const data = await post<{ email?: string; message?: string }>(
         "/v1/auth/signup",
         { email: normalizedEmail, password },
         { skipAuthRetry: true },
       );
 
-      if (data.status === "pending") {
-        setSubmittedMessage(data.message ?? "Your account request has been submitted for approval.");
+      // A 201 without an email sent no verification code — show the server
+      // message instead of redirecting to a dead verify-email screen.
+      if (!data.email) {
+        setError(data.message ?? "Signup could not be completed. Please try again.");
         return;
       }
-      router.replace(`/verify-email?email=${encodeURIComponent(data.email ?? normalizedEmail)}`);
+      router.replace(`/verify-email?email=${encodeURIComponent(data.email)}`);
     } catch (err: unknown) {
       setError(
         err instanceof Error && err.message
@@ -81,31 +82,6 @@ export default function SignupPage() {
       setSubmitting(false);
     }
   };
-
-  // ── Pending-approval confirmation state ────────────────────────────────────
-  if (submittedMessage) {
-    return (
-      <AuthLayout variant="features" tagline="Get started with agent memory infrastructure">
-        <div className="card-base p-6">
-              <div className="flex flex-col items-center text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-success/10 mb-4">
-                  <CheckCircle2 size={24} className="text-success" />
-                </div>
-                <h2 className="text-xl font-semibold">Request submitted for approval</h2>
-                <p className="text-sm text-surface-400 mt-2 leading-relaxed">
-                  {submittedMessage}
-                </p>
-                <Link
-                  href="/login"
-                  className="mt-6 text-accent-300 font-medium hover:text-accent-200 text-sm"
-                >
-                  Return to sign in
-                </Link>
-              </div>
-            </div>
-      </AuthLayout>
-    );
-  }
 
   // ── Normal form ────────────────────────────────────────────────────────────
   return (

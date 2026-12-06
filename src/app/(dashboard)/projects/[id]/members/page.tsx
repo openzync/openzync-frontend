@@ -208,8 +208,8 @@ function ProjectMembersInner() {
       toast.success("Invitation sent — awaiting their approval");
       membersQuery.refetch();
     } catch (err) {
-      // 409 already_member vs invite_pending, 403 invite_only, 422 approval
-      // each carry a distinct server message — surface it as-is.
+      // 409 already_member vs invite_pending, 403 invite_only each carry a
+      // distinct server message — surface it as-is.
       setAddError(
         err instanceof ApiError ? err.message : "Failed to add member",
       );
@@ -452,11 +452,6 @@ function ProjectMembersInner() {
                   <>
                     No account for {debouncedEmail.trim()}. You can invite and
                     add them.
-                  </>
-                ) : regMode === "approval" ? (
-                  <>
-                    No account for {debouncedEmail.trim()}. The user must
-                    register and wait for approval.
                   </>
                 ) : (
                   <>Ask an admin to invite {debouncedEmail.trim()}.</>

@@ -25,7 +25,6 @@ vi.mock("@/lib/api-client", async (importOriginal) => ({
   join: vi.fn(),
   getRegistrationStatus: vi.fn().mockResolvedValue({
     org_creation_policy: "allow_all",
-    approval_scope: "both",
   }),
   acceptInvite: vi.fn(),
   getInviteInfo: vi.fn().mockResolvedValue({ org_name: "Acme", email: "a@b.c", name: "A" }),

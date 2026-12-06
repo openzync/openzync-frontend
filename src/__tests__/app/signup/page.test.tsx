@@ -119,27 +119,6 @@ describe("SignupPage", () => {
     });
   });
 
-  it("shows the approval confirmation when the account is pending", async () => {
-    const user = userEvent.setup();
-    mockFetch.mockResolvedValueOnce(
-      signupResponse(
-        { status: "pending", message: "Your account is pending approval." },
-        201,
-      ),
-    );
-    render(<SignupPage />);
-
-    await fillAndSubmit(user);
-
-    expect(
-      await screen.findByText("Request submitted for approval"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Your account is pending approval."),
-    ).toBeInTheDocument();
-    expect(mockReplace).not.toHaveBeenCalled();
-  });
-
   it("shows error message on failed signup", async () => {
     const user = userEvent.setup();
     mockFetch.mockResolvedValueOnce(
