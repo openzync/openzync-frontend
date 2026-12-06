@@ -17,7 +17,6 @@ import { SimpleSelect } from "@/components/ui/select";
 const REGISTRATION_OPTIONS = [
   { value: "open", label: "Open" },
   { value: "invite_only", label: "Invite only" },
-  { value: "approval", label: "Approval" },
 ];
 
 export default function PlatformConfigRegistrationPage() {
@@ -140,7 +139,7 @@ export default function PlatformConfigRegistrationPage() {
             <Field
               label="Registration mode"
               htmlFor="registration-mode"
-              hint="Open lets anyone sign up; invite only needs an invite; approval needs admin sign-off."
+              hint="Open lets anyone sign up; invite only needs an invite."
             >
               <SimpleSelect
                 id="registration-mode"
