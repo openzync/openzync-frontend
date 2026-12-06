@@ -715,8 +715,8 @@ export default function UserDetailPage() {
                   icon={<UserPlus size={16} />}
                   label="Invited by"
                 >
-                  {user.invited_by_name ??
-                    user.invited_by_email ??
+                  {user.invited_by_name ||
+                    user.invited_by_email ||
                     shortId(user.invited_by_id)}
                 </MetadataRow>
               ) : null}
