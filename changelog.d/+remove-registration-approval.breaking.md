@@ -1,1 +1,0 @@
-⚠️ BREAKING: Approval registration mode removed — the option is gone from Platform Config → Registration, the signup pending-approval screen is gone, and add-member approval guidance is gone. Open and Invite only are unchanged; project invitations are unaffected.
