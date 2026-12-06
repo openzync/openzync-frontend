@@ -35,6 +35,9 @@ vi.mock("@/lib/api-client", () => ({
         message_count: 0,
         fact_count: 0,
         session_count: 0,
+        invited_by_id: null,
+        invited_by_name: null,
+        invited_by_email: null,
       });
     }
     return Promise.resolve(null);

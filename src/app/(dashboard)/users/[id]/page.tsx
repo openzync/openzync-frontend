@@ -11,6 +11,7 @@ import {
   Mail,
   Shield,
   MessageSquare,
+  UserPlus,
   Database,
   Layers,
   FileText,
@@ -50,6 +51,9 @@ interface UserWithStats {
   message_count: number;
   fact_count: number;
   session_count: number;
+  invited_by_id: string | null;
+  invited_by_name: string | null;
+  invited_by_email: string | null;
 }
 
 interface UserSummaryResponse {
@@ -704,6 +708,18 @@ export default function UserDetailPage() {
                   <span className="text-surface-500 italic">—</span>
                 )}
               </MetadataRow>
+
+              {/* Invited by — only for invited users; null invited_by_id = self-registered/root/pre-existing */}
+              {user.invited_by_id ? (
+                <MetadataRow
+                  icon={<UserPlus size={16} />}
+                  label="Invited by"
+                >
+                  {user.invited_by_name ??
+                    user.invited_by_email ??
+                    shortId(user.invited_by_id)}
+                </MetadataRow>
+              ) : null}
 
               {/* Role */}
               <MetadataRow
