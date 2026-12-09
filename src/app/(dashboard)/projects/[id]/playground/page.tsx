@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { cn, formatFileSize } from "@/lib/utils";
 import { get, uploadWithBlobs } from "@/lib/api-client";
-import { parseContextJson, type ContextResponse, type SearchResultItem } from "@/lib/context-mapper";
+import { parseContextJson, normalizeSearchResults, type ContextResponse, type SearchResultItem } from "@/lib/context-mapper";
 import { toast } from "sonner";
 import { BlobCard, type BlobCardData } from "@/components/shared/blob-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/shared/table";
@@ -341,7 +341,7 @@ function ContextTab({ projectId }: { projectId: string }) {
                   {result.metadata.total_items ?? "?"} items · assembled in {result.metadata.assembly_time_ms ?? "?"} ms · {result.metadata.cache_hit ? "cache hit" : "cache miss"}
                 </p>
               )}
-              <MemoryResultsTable items={parsedItems} />
+              <MemoryResultsTable items={parsedItems} showScore={false} storageKey="memory-context" />
             </>
           )}
         </div>
@@ -354,21 +354,24 @@ function ContextTab({ projectId }: { projectId: string }) {
 
 // Stateless rendering of SearchResultItem rows — shared by SearchTab and
 // ContextTab so both views stay visually consistent.
-function MemoryResultsTable({ items }: { items: SearchResultItem[] }) {
+function MemoryResultsTable({ items, showScore = true, storageKey = "memory-search" }: { items: SearchResultItem[]; showScore?: boolean; storageKey?: string }) {
   if (items.length === 0) {
     return (
       <div className="rounded-md bg-surface-950 border border-surface-800 p-6 text-center text-sm text-surface-500">No results found for this query.</div>
     );
   }
+  // Array (not conditional-false slots) so Children.count in ResizableTable
+  // matches the rendered column count when Score is hidden.
+  const headerCells = [
+    <TableHead key="type" className="w-24">Type</TableHead>,
+    <TableHead key="content">Content</TableHead>,
+    ...(showScore ? [<TableHead key="score" align="right" className="w-20">Score</TableHead>] : []),
+  ];
   return (
     <div className="overflow-x-auto rounded-md border border-surface-800">
       {/* note: canonical table style — was a denser px-3 variant, normalized for consistency */}
-      <Table zebra={false} storageKey="memory">
-        <TableHeader>
-          <TableHead className="w-24">Type</TableHead>
-          <TableHead>Content</TableHead>
-          <TableHead align="right" className="w-20">Score</TableHead>
-        </TableHeader>
+      <Table zebra={false} storageKey={storageKey}>
+        <TableHeader>{headerCells}</TableHeader>
         <TableBody>
           {items.map((item, i) => (
             <TableRow key={item.id ?? i}>
@@ -381,13 +384,15 @@ function MemoryResultsTable({ items }: { items: SearchResultItem[] }) {
                 } size="sm">{item.type ?? "unknown"}</Badge>
               </TableCell>
               <TableCell title={typeof item.content === "string" ? item.content : undefined} className="text-surface-200 max-w-md truncate">{item.content ?? JSON.stringify(item)}</TableCell>
-              <TableCell align="right">
-                {item.score !== undefined ? (
-                  <span className={cn("font-mono text-xs font-medium",
-                    item.score >= 0.7 ? "text-success" : item.score >= 0.4 ? "text-warning" : "text-surface-400"
-                  )}>{(item.score * 100).toFixed(0)}%</span>
-                ) : <span className="text-surface-600">—</span>}
-              </TableCell>
+              {showScore && (
+                <TableCell align="right">
+                  {item.score !== undefined ? (
+                    <span className={cn("font-mono text-xs font-medium",
+                      item.score >= 0.7 ? "text-success" : item.score >= 0.4 ? "text-warning" : "text-surface-400"
+                    )}>{(item.score * 100).toFixed(0)}%</span>
+                  ) : <span className="text-surface-600">—</span>}
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>
@@ -429,18 +434,19 @@ function SearchTab({ projectId }: { projectId: string }) {
 
   const runSearch = useCallback(async (mode: SearchSortMode) => {
     if (!query.trim()) { setError("Please enter a query"); return; }
+    const selectedTypes: string[] = [];
+    if (searchEpisodes) selectedTypes.push("episodes");
+    if (searchFacts) selectedTypes.push("facts");
+    if (searchEntities) selectedTypes.push("entities");
+    if (selectedTypes.length === 0) { setError("Select at least one type"); return; }
     setSearching(true); setError(null); setResults(null);
     try {
-      const selectedTypes: string[] = [];
-      if (searchEpisodes) selectedTypes.push("episodes");
-      if (searchFacts) selectedTypes.push("facts");
-      if (searchEntities) selectedTypes.push("entities");
       const params = new URLSearchParams();
       params.set("query", query.trim());
-      if (selectedTypes.length > 0 && selectedTypes.length < 3) params.set("type", selectedTypes.join(","));
+      params.set("types", selectedTypes.join(","));
       params.set("sort", mode);
       const data = await get<SearchResponse>(`/v1/projects/${projectId}/search?${params.toString()}`);
-      setResults(Array.isArray(data.results ?? data.items) ? (data.results ?? data.items ?? []) : []);
+      setResults(normalizeSearchResults(Array.isArray(data.results ?? data.items) ? (data.results ?? data.items ?? []) : []));
     } catch (err) { setError(err instanceof Error ? err.message : "Search failed"); }
     finally { setSearching(false); }
   }, [projectId, query, searchEpisodes, searchFacts, searchEntities]);

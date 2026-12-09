@@ -52,7 +52,64 @@ export interface SearchResultItem {
   content?: string;
   score?: number;
   id?: string;
+  source_type?: string;
+  entity_type?: string;
   [key: string]: unknown;
+}
+
+const KIND_BY_SOURCE_TYPE: Record<string, string> = {
+  episodes: "episode",
+  episode: "episode",
+  facts: "fact",
+  fact: "fact",
+  entities: "entity",
+  entity: "entity",
+  communities: "community",
+  community: "community",
+};
+
+/**
+ * Normalize raw search results into table-ready rows. Never throws:
+ * null/non-object entries are skipped, and a malformed entry cannot
+ * break the rest. `score` and all other raw fields are preserved
+ * untouched (spread) — notably `rrf_score` is never mapped to `score`.
+ * Kind comes only from `source_type`; no shape inference is applied.
+ */
+export function normalizeSearchResults(items: unknown[]): SearchResultItem[] {
+  if (!Array.isArray(items)) return [];
+  const results: SearchResultItem[] = [];
+  for (const rawItem of items) {
+    if (typeof rawItem !== "object" || rawItem === null || Array.isArray(rawItem)) continue;
+    try {
+      const raw = rawItem as Record<string, unknown>;
+      const item: SearchResultItem = { ...raw };
+      const kind =
+        typeof raw.source_type === "string" ? KIND_BY_SOURCE_TYPE[raw.source_type] : undefined;
+      const name = typeof raw.name === "string" && raw.name.trim() ? raw.name : undefined;
+      const summary =
+        typeof raw.summary === "string" && raw.summary.trim() ? raw.summary : undefined;
+      const composed = name && summary ? `${name} — ${summary}` : (summary ?? name);
+      if (kind === "entity" || kind === "community") {
+        if (
+          typeof raw.type === "string" &&
+          raw.type !== kind &&
+          typeof raw.entity_type !== "string"
+        ) {
+          item.entity_type = raw.type;
+        }
+        item.type = kind;
+        item.content = composed ?? (typeof raw.content === "string" ? raw.content : undefined);
+      } else {
+        if (kind) item.type = kind;
+        else if (typeof raw.type !== "string") item.type = "unknown";
+        item.content = typeof raw.content === "string" ? raw.content : composed;
+      }
+      results.push(item);
+    } catch {
+      continue;
+    }
+  }
+  return results;
 }
 
 function toId(value: unknown): string | undefined {

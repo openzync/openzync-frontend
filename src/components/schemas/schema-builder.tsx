@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { FlaskConical, LayoutTemplate, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, FlaskConical, LayoutTemplate, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   ApiError,
@@ -311,6 +311,9 @@ export function SchemaBuilder({
   const [name, setName] = useState(initialName);
   const [promptTemplate, setPromptTemplate] = useState(initialPromptTemplate);
   const [fields, setFields] = useState<SchemaField[]>(initialFields);
+  const [templatesOpen, setTemplatesOpen] = useState(
+    () => !initialFields.some((f) => f.name.trim()),
+  );
   const [saveErrors, setSaveErrors] = useState<SaveErrors>(EMPTY_SAVE_ERRORS);
   const [saving, setSaving] = useState(false);
 
@@ -344,17 +347,32 @@ export function SchemaBuilder({
   );
 
   const updateField = (id: string, patch: Partial<SchemaField>) => {
-    setFields((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+    const next = fields.map((f) => (f.id === id ? { ...f, ...patch } : f));
+    setFields(next);
+    // Collapse only on the 0 -> positive named crossing; clearing a name
+    // (positive -> 0 here) must not re-open — only removeField re-opens.
+    if (namedFieldCount === 0 && next.some((f) => f.name.trim())) {
+      setTemplatesOpen(false);
+    }
     setSaveErrors((prev) => ({ ...prev, fieldsError: null }));
   };
 
   const removeField = (id: string) => {
-    setFields((prev) => prev.filter((f) => f.id !== id));
+    const removed = fields.find((f) => f.id === id);
+    const next = fields.filter((f) => f.id !== id);
+    setFields(next);
+    if (removed?.name.trim() && !next.some((f) => f.name.trim())) {
+      setTemplatesOpen(true);
+    }
   };
 
   const applyTemplate = (template: BuilderTemplate) => {
     // Fresh ids so React keys never collide with existing rows.
-    setFields(template.fields.map((f) => ({ ...f, id: makeFieldId() })));
+    const next = template.fields.map((f) => ({ ...f, id: makeFieldId() }));
+    if (namedFieldCount === 0 && next.some((f) => f.name.trim())) {
+      setTemplatesOpen(false);
+    }
+    setFields(next);
     setSampleText(template.sampleText);
     setTestRan(false);
     setTestResult(null);
@@ -516,43 +534,65 @@ export function SchemaBuilder({
 
       {/* ── Template gallery ──────────────────────────────────────────── */}
       <div className="card-base p-5">
-        <div className="flex items-center gap-2 mb-1">
+        <button
+          type="button"
+          onClick={() => setTemplatesOpen((open) => !open)}
+          aria-expanded={templatesOpen}
+          aria-controls="schema-template-gallery"
+          className="flex w-full cursor-pointer items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-accent-300 rounded-sm"
+        >
           <LayoutTemplate size={15} className="text-surface-400" />
-          <h2 className="text-sm font-medium text-text-primary">Start from a template</h2>
+          <span className="text-sm font-medium text-text-primary">Start from a template</span>
+          <ChevronDown
+            size={15}
+            className={cn(
+              "ml-auto size-4 shrink-0 text-surface-400 transition-transform",
+              templatesOpen && "rotate-180",
+            )}
+          />
+        </button>
+        <div
+          id="schema-template-gallery"
+          inert={!templatesOpen}
+          className={cn(
+            "overflow-hidden transition-all duration-300",
+            templatesOpen ? "mt-3 max-h-56 opacity-100" : "pointer-events-none max-h-0 opacity-0",
+          )}
+        >
+          <p className="text-xs text-surface-500 mb-3">
+            One click fills the fields below and loads matching sample text for testing.
+          </p>
+          {templatesQuery.isLoading && gallery.length === 0 ? (
+            <div className="flex gap-2" aria-label="Loading templates">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="h-[76px] w-52 shrink-0 animate-pulse rounded-lg bg-surface-800" />
+              ))}
+            </div>
+          ) : (
+            <div className="flex gap-2 overflow-x-auto pb-1" role="list">
+              {gallery.map((t) => (
+                <button
+                  key={t.name}
+                  type="button"
+                  role="listitem"
+                  onClick={() => applyTemplate(t)}
+                  className={cn(
+                    "w-52 shrink-0 cursor-pointer rounded-lg border border-surface-700 bg-surface-950 p-3 text-left",
+                    "transition-colors hover:border-signal-dim focus-visible:outline-2 focus-visible:outline-accent-300",
+                  )}
+                >
+                  <span className="block truncate text-sm font-medium text-text-primary">{t.name}</span>
+                  <span className="mt-0.5 block truncate text-xs text-surface-500">{t.description}</span>
+                  <span className="mt-2 inline-block">
+                    <Badge variant="default" size="sm">
+                      {t.fields.length} field{t.fields.length === 1 ? "" : "s"}
+                    </Badge>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        <p className="text-xs text-surface-500 mb-3">
-          One click fills the fields below and loads matching sample text for testing.
-        </p>
-        {templatesQuery.isLoading && gallery.length === 0 ? (
-          <div className="flex gap-2" aria-label="Loading templates">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="h-[76px] w-52 shrink-0 animate-pulse rounded-lg bg-surface-800" />
-            ))}
-          </div>
-        ) : (
-          <div className="flex gap-2 overflow-x-auto pb-1" role="list">
-            {gallery.map((t) => (
-              <button
-                key={t.name}
-                type="button"
-                role="listitem"
-                onClick={() => applyTemplate(t)}
-                className={cn(
-                  "w-52 shrink-0 cursor-pointer rounded-lg border border-surface-700 bg-surface-950 p-3 text-left",
-                  "transition-colors hover:border-signal-dim focus-visible:outline-2 focus-visible:outline-accent-300",
-                )}
-              >
-                <span className="block truncate text-sm font-medium text-text-primary">{t.name}</span>
-                <span className="mt-0.5 block truncate text-xs text-surface-500">{t.description}</span>
-                <span className="mt-2 inline-block">
-                  <Badge variant="default" size="sm">
-                    {t.fields.length} field{t.fields.length === 1 ? "" : "s"}
-                  </Badge>
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* ── Builder + sticky preview ──────────────────────────────────── */}
