@@ -30,26 +30,20 @@ import { Button } from "@/components/ui/button";
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
+// Keys must stay within the PlatformConfigBase allowlist — /v1/me/config
+// rejects unknown top-level keys. Credentials use the unified names;
+// graph connection details are system/env-level only (see graph settings page).
 interface UpdateMyConfigRequest {
   llm_backend?: string | null;
   llm_model?: string | null;
   llm_temperature?: number | null;
   llm_max_tokens?: number | null;
-  openai_api_key?: string | null;
-  anthropic_api_key?: string | null;
-  openai_like_base_url?: string | null;
-  ollama_base_url?: string | null;
-  azure_openai_endpoint?: string | null;
-  azure_openai_key?: string | null;
+  llm_api_key?: string | null;
+  llm_base_url?: string | null;
+  azure_deployment?: string | null;
   graph_backend?: string | null;
   graph_search_type?: string | null;
   graph_max_traversal_depth?: number | null;
-  surrealdb_url?: string | null;
-  surrealdb_user?: string | null;
-  surrealdb_pass?: string | null;
-  surrealdb_namespace?: string | null;
-  surrealdb_database?: string | null;
-  falkordb_url?: string | null;
   context_cache_ttl?: number | null;
   audit_log_response_body?: boolean | null;
   enrichment_gate?: EnrichmentGateBlock | null;
@@ -68,6 +62,62 @@ const LLM_BACKEND_OPTIONS: { value: LlmBackend; label: string }[] = [
   { value: "ollama", label: "Ollama" },
   { value: "openai_like", label: "OpenAI-compatible" },
 ];
+
+/**
+ * Required unified fields per backend — replicated from PROVIDER_CAPS /
+ * `requiredFormFields` in platform-config/llm/page.tsx (page-local there)
+ * and backend `_LLM_REQUIRED`. Keep in sync with both.
+ */
+const REQUIRED_FIELDS: Record<LlmBackend, readonly string[]> = {
+  openai: ["llm_api_key"],
+  anthropic: ["llm_api_key"],
+  azure: ["llm_api_key", "llm_base_url", "azure_deployment"],
+  ollama: ["llm_base_url"],
+  openai_like: ["llm_base_url"],
+};
+
+/** Human labels for missing required fields (mirrors llm/page.tsx). */
+const REQUIRED_LABELS: Record<string, string> = {
+  llm_api_key: "API key",
+  llm_base_url: "base URL",
+  azure_deployment: "deployment",
+};
+
+/**
+ * Per-backend field applicability — replicated from PROVIDER_CAPS in
+ * platform-config/llm/page.tsx (page-local there). Keep in sync with it
+ * (and with REQUIRED_FIELDS above, which it must stay consistent with).
+ */
+interface ProviderCaps {
+  apiKey: "required" | "optional" | "unused";
+  baseUrl: "required" | "unused";
+  deployment: boolean;
+}
+
+const PROVIDER_CAPS: Record<LlmBackend, ProviderCaps> = {
+  openai: { apiKey: "required", baseUrl: "unused", deployment: false },
+  anthropic: { apiKey: "required", baseUrl: "unused", deployment: false },
+  azure: { apiKey: "required", baseUrl: "required", deployment: true },
+  ollama: { apiKey: "unused", baseUrl: "required", deployment: false },
+  openai_like: { apiKey: "optional", baseUrl: "required", deployment: false },
+};
+
+/**
+ * Drop fields the selected backend doesn't use (mirrors
+ * stripDisabledProviderFields in llm/page.tsx, minus its pending-reset
+ * exception — onboarding has no staged resets). Form values are kept so
+ * switching provider back re-enables them intact; only the payload loses them.
+ */
+function stripDisabledProviderFields(
+  payload: Record<string, unknown>,
+  backend: LlmBackend,
+): void {
+  const caps = PROVIDER_CAPS[backend] ?? PROVIDER_CAPS.openai_like;
+  if (caps.apiKey === "unused") delete payload["llm_api_key"];
+  if (caps.baseUrl === "unused") delete payload["llm_base_url"];
+  if (!caps.deployment) delete payload["azure_deployment"];
+  if (caps.deployment) delete payload["llm_model"];
+}
 
 const GRAPH_BACKEND_OPTIONS: { value: GraphBackend; label: string }[] = [
   { value: "falkordb", label: "FalkorDB" },
@@ -149,12 +199,8 @@ function OnboardingWizard() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Password visibility toggles
-  const [showOpenAiKey, setShowOpenAiKey] = useState(false);
-  const [showAnthropicKey, setShowAnthropicKey] = useState(false);
-  const [showAzureKey, setShowAzureKey] = useState(false);
-  
-  const [showSurrealDbPass, setShowSurrealDbPass] = useState(false);
+  // Password visibility toggle
+  const [showApiKey, setShowApiKey] = useState(false);
 
   // ── Form state (lifted to top level — shared by all steps) ─────────────────
 
@@ -176,6 +222,26 @@ function OnboardingWizard() {
     },
     [router],
   );
+
+  // Step-0 (LLM) requirements gate Next, Save, and deep-links alike (trim-
+  // empty counts as missing, as on the LLM settings page) so users can't
+  // reach a submittable state the backend would 422.
+  const selectedLlmBackend = (form.llm_backend ?? "openai") as LlmBackend;
+  const missingRequiredFields = (
+    REQUIRED_FIELDS[selectedLlmBackend] ?? REQUIRED_FIELDS.openai_like
+  ).filter(
+    (f) =>
+      !String(form[f as keyof UpdateMyConfigRequest] ?? "").trim(),
+  );
+  const requiredFieldsMissing = missingRequiredFields.length > 0;
+
+  // Deep-link guard: ?step=>0 on a fresh load always lands here with step-0
+  // requirements unmet (the form starts empty; stored config short-circuits
+  // to /overview instead), so clamp back to step 0. In-session Next from a
+  // valid step 0 is unaffected — requirements stay satisfied on later steps.
+  useEffect(() => {
+    if (!loading && step > 0 && requiredFieldsMissing) goToStep(0);
+  }, [loading, step, requiredFieldsMissing, goToStep]);
 
   // ── Fetch defaults + stored-config check (independent — run in parallel) ────
 
@@ -235,6 +301,7 @@ function OnboardingWizard() {
   // ── Save ───────────────────────────────────────────────────────────────────
 
   async function handleSave() {
+    if (requiredFieldsMissing) return;
     setSaving(true);
 
     try {
@@ -243,7 +310,11 @@ function OnboardingWizard() {
       // PATCH (partial update): PUT would full-replace and wipe stored keys
       // this subset form never sends (pii, reranker, blob, ...).
       // Personal config envelope — the backend requires `{config: {...}}`.
-      await updateMyConfig(form as Record<string, unknown>);
+      // Strip fields the selected backend doesn't use (e.g. azure_deployment
+      // after switching azure → openai, llm_model for azure) — see llm page.
+      const payload: Record<string, unknown> = { ...form };
+      stripDisabledProviderFields(payload, selectedLlmBackend);
+      await updateMyConfig(payload);
 
       toast.success("Configuration saved successfully");
       router.replace("/overview");
@@ -260,24 +331,26 @@ function OnboardingWizard() {
 
   const reviewRows: { label: string; value: string }[] = [
     { label: "LLM Backend", value: form.llm_backend ?? "openai" },
-    { label: "LLM Model", value: form.llm_model || "Not set" },
+    // Azure uses the deployment (row below), not the shared model — llm_model
+    // is hidden and stripped for azure, so don't review it either.
+    ...(selectedLlmBackend === "azure"
+      ? []
+      : [{ label: "LLM Model", value: form.llm_model || "Not set" }]),
     { label: "Temperature", value: String(form.llm_temperature ?? 0) },
     { label: "Max Tokens", value: String(form.llm_max_tokens ?? 4096) },
-    { label: "OpenAI API Key", value: secretStatus(form.openai_api_key) },
-    { label: "Anthropic API Key", value: secretStatus(form.anthropic_api_key) },
-    { label: "Azure OpenAI API Key", value: secretStatus(form.azure_openai_key) },
-    ...(form.azure_openai_endpoint ? [{ label: "Azure Endpoint", value: form.azure_openai_endpoint }] : []),
-    ...(form.ollama_base_url ? [{ label: "Ollama Base URL", value: form.ollama_base_url }] : []),
-    ...(form.openai_like_base_url ? [{ label: "OpenAI-compatible Base URL", value: form.openai_like_base_url }] : []),
+    { label: "API Key", value: secretStatus(form.llm_api_key) },
+    ...(form.llm_base_url
+      ? [{
+          label: form.llm_backend === "azure" ? "Azure Endpoint" : "Base URL",
+          value: form.llm_base_url,
+        }]
+      : []),
+    ...(form.llm_backend === "azure" && form.azure_deployment
+      ? [{ label: "Azure Deployment", value: form.azure_deployment }]
+      : []),
     { label: "Embedding Model", value: "nomic-embed-text-v1.5 (768d, fixed)" },
     { label: "Graph Backend", value: form.graph_backend ?? "falkordb" },
     { label: "Search Type", value: form.graph_search_type ?? "hybrid" },
-    ...(form.graph_backend === "surrealdb" && form.surrealdb_url
-      ? [{ label: "SurrealDB URL", value: form.surrealdb_url }]
-      : []),
-    ...(form.graph_backend === "falkordb" && form.falkordb_url
-      ? [{ label: "FalkorDB URL", value: form.falkordb_url }]
-      : []),
     { label: "Max Traversal Depth", value: String(form.graph_max_traversal_depth ?? 2) },
     { label: "Context Cache TTL", value: `${form.context_cache_ttl ?? 300}s` },
     { label: "Audit Log Response Body", value: form.audit_log_response_body ? "Enabled" : "Disabled" },
@@ -302,7 +375,15 @@ function OnboardingWizard() {
     );
   }
 
-  const anyApiKeyEmpty = !form.openai_api_key && !form.anthropic_api_key && !form.azure_openai_key;
+  // Shared by step 0 and the review step (Save's gate) — one banner source.
+  const requiredBanner = requiredFieldsMissing ? (
+    <div className="mb-6 rounded-md bg-warning/10 border border-warning/30 px-4 py-3 text-sm text-warning flex items-center gap-2">
+      <AlertCircle size={14} />
+      {`The ${selectedLlmBackend} backend requires ${missingRequiredFields
+        .map((f) => REQUIRED_LABELS[f] ?? f)
+        .join(", ")} to use the platform. Fill in the required field(s) for your chosen provider below.`}
+    </div>
+  ) : null;
 
   return (
     <div className="min-h-screen bg-surface-950">
@@ -371,12 +452,7 @@ function OnboardingWizard() {
         {/* ── Step 1: LLM Provider ─────────────────────────────────────────────── */}
         {step === 0 && (
           <>
-            {anyApiKeyEmpty && (
-              <div className="mb-6 rounded-md bg-warning/10 border border-warning/30 px-4 py-3 text-sm text-warning flex items-center gap-2">
-                <AlertCircle size={14} />
-                At least one LLM API key is required to use the platform. Fill in the key for your chosen provider below.
-              </div>
-            )}
+            {requiredBanner}
 
             <div className="card-base p-6 mb-6">
               <SectionHeader icon={<Brain size={20} />} title="LLM Configuration" description="Primary language model provider" />
@@ -392,16 +468,18 @@ function OnboardingWizard() {
                   />
                 </Field>
 
-                {/* llm_model */}
-                <Field label="Model" htmlFor="onb-llm-model">
-                  <input
-                    id="onb-llm-model"
-                    className="input-base w-full"
-                    placeholder="gpt-4o-mini, claude-sonnet-4, ..."
-                    value={form.llm_model ?? ""}
-                    onChange={(e) => updateField("llm_model", e.target.value)}
-                  />
-                </Field>
+                {/* llm_model — hidden for azure (uses azure_deployment), as on the llm page */}
+                {selectedLlmBackend !== "azure" && (
+                  <Field label="Model" htmlFor="onb-llm-model">
+                    <input
+                      id="onb-llm-model"
+                      className="input-base w-full"
+                      placeholder="gpt-4o-mini, claude-sonnet-4, ..."
+                      value={form.llm_model ?? ""}
+                      onChange={(e) => updateField("llm_model", e.target.value)}
+                    />
+                  </Field>
+                )}
 
                 <div className="flex gap-4">
                   {/* llm_temperature */}
@@ -442,62 +520,49 @@ function OnboardingWizard() {
 
               <div className="space-y-4 max-w-md">
                 <SecretInput
-                  id="onb-openai-key"
-                  label="OpenAI API Key"
-                  value={form.openai_api_key ?? ""}
-                  onChange={(v) => updateField("openai_api_key", v)}
-                  placeholder="sk-..."
-                  visible={showOpenAiKey}
-                  onToggleVisibility={() => setShowOpenAiKey((prev) => !prev)}
+                  id="onb-api-key"
+                  label="API Key"
+                  value={form.llm_api_key ?? ""}
+                  onChange={(v) => updateField("llm_api_key", v)}
+                  placeholder={
+                    selectedLlmBackend === "openai_like"
+                      ? "sk-... (leave empty if endpoint needs no auth)"
+                      : "sk-..."
+                  }
+                  visible={showApiKey}
+                  onToggleVisibility={() => setShowApiKey((prev) => !prev)}
                 />
-                <SecretInput
-                  id="onb-anthropic-key"
-                  label="Anthropic API Key"
-                  value={form.anthropic_api_key ?? ""}
-                  onChange={(v) => updateField("anthropic_api_key", v)}
-                  placeholder="sk-ant-..."
-                  visible={showAnthropicKey}
-                  onToggleVisibility={() => setShowAnthropicKey((prev) => !prev)}
-                />
-                <SecretInput
-                  id="onb-azure-key"
-                  label="Azure OpenAI API Key"
-                  value={form.azure_openai_key ?? ""}
-                  onChange={(v) => updateField("azure_openai_key", v)}
-                  placeholder="Azure API key"
-                  visible={showAzureKey}
-                  onToggleVisibility={() => setShowAzureKey((prev) => !prev)}
-                />
-                <Field label="Azure OpenAI Endpoint" htmlFor="onb-azure-endpoint">
+                <Field
+                  label={selectedLlmBackend === "azure" ? "Endpoint URL" : "Base URL"}
+                  htmlFor="onb-base-url"
+                >
                   <input
-                    id="onb-azure-endpoint"
+                    id="onb-base-url"
                     className="input-base w-full"
                     type="url"
-                    placeholder="https://my-resource.openai.azure.com"
-                    value={form.azure_openai_endpoint ?? ""}
-                    onChange={(e) => updateField("azure_openai_endpoint", e.target.value)}
+                    placeholder={
+                      selectedLlmBackend === "ollama"
+                        ? "http://localhost:11434"
+                        : selectedLlmBackend === "azure"
+                          ? "https://my-resource.openai.azure.com"
+                          : "https://api.together.xyz/v1"
+                    }
+                    value={form.llm_base_url ?? ""}
+                    onChange={(e) => updateField("llm_base_url", e.target.value)}
                   />
                 </Field>
-                <Field label="Ollama Base URL" htmlFor="onb-ollama-url">
-                  <input
-                    id="onb-ollama-url"
-                    className="input-base w-full"
-                    type="url"
-                    placeholder="http://localhost:11434"
-                    value={form.ollama_base_url ?? ""}
-                    onChange={(e) => updateField("ollama_base_url", e.target.value)}
-                  />
-                </Field>
-                <Field label="OpenAI-compatible Base URL" htmlFor="onb-openai-like-url">
-                  <input
-                    id="onb-openai-like-url"
-                    className="input-base w-full"
-                    type="url"
-                    placeholder="https://api.together.xyz/v1"
-                    value={form.openai_like_base_url ?? ""}
-                    onChange={(e) => updateField("openai_like_base_url", e.target.value)}
-                  />
-                </Field>
+                {selectedLlmBackend === "azure" && (
+                  <Field label="Azure Deployment" htmlFor="onb-azure-deployment">
+                    <input
+                      id="onb-azure-deployment"
+                      className="input-base w-full"
+                      type="text"
+                      placeholder="my-deployment-name"
+                      value={form.azure_deployment ?? ""}
+                      onChange={(e) => updateField("azure_deployment", e.target.value)}
+                    />
+                  </Field>
+                )}
               </div>
             </div>
           </>
@@ -529,83 +594,6 @@ function OnboardingWizard() {
                     options={SEARCH_TYPE_OPTIONS}
                   />
                 </Field>
-
-                {/* SurrealDB connection fields — conditionally shown */}
-                {(form.graph_backend === "surrealdb") && (
-                  <div className="space-y-4">
-                    <Field
-                      label="SurrealDB URL"
-                      htmlFor="onb-surrealdb-url"
-                      hint="Required when using SurrealDB backend"
-                    >
-                      <input
-                        id="onb-surrealdb-url"
-                        className="input-base w-full"
-                        type="url"
-                        placeholder="ws://surrealdb:8000/rpc"
-                        value={form.surrealdb_url ?? ""}
-                        onChange={(e) => updateField("surrealdb_url", e.target.value)}
-                      />
-                    </Field>
-                    <Field label="SurrealDB Username" htmlFor="onb-surrealdb-user">
-                      <input
-                        id="onb-surrealdb-user"
-                        className="input-base w-full"
-                        type="text"
-                        placeholder="SurrealDB username"
-                        value={form.surrealdb_user ?? ""}
-                        onChange={(e) => updateField("surrealdb_user", e.target.value)}
-                      />
-                    </Field>
-                    <SecretInput
-                      id="onb-surrealdb-pass"
-                      label="SurrealDB Password"
-                      value={form.surrealdb_pass ?? ""}
-                      onChange={(v) => updateField("surrealdb_pass", v)}
-                      placeholder="SurrealDB password"
-                      visible={showSurrealDbPass}
-                      onToggleVisibility={() => setShowSurrealDbPass((prev) => !prev)}
-                    />
-                    <Field label="SurrealDB Namespace" htmlFor="onb-surrealdb-namespace">
-                      <input
-                        id="onb-surrealdb-namespace"
-                        className="input-base w-full"
-                        type="text"
-                        placeholder="SurrealDB namespace"
-                        value={form.surrealdb_namespace ?? ""}
-                        onChange={(e) => updateField("surrealdb_namespace", e.target.value)}
-                      />
-                    </Field>
-                    <Field label="SurrealDB Database" htmlFor="onb-surrealdb-database">
-                      <input
-                        id="onb-surrealdb-database"
-                        className="input-base w-full"
-                        type="text"
-                        placeholder="SurrealDB database"
-                        value={form.surrealdb_database ?? ""}
-                        onChange={(e) => updateField("surrealdb_database", e.target.value)}
-                      />
-                    </Field>
-                  </div>
-                )}
-
-                {/* FalkorDB URL — shown only when FalkorDB is selected */}
-                {form.graph_backend === "falkordb" && (
-                  <Field
-                    label="FalkorDB URL"
-                    htmlFor="onb-falkordb-url"
-                    hint="Required when using FalkorDB backend and no system-level config exists. If FalkorDB is configured at the system level, this field is ignored."
-                  >
-                    <input
-                      id="onb-falkordb-url"
-                      className="input-base w-full"
-                      type="url"
-                      placeholder="redis://falkordb:6379"
-                      value={form.falkordb_url ?? ""}
-                      onChange={(e) => updateField("falkordb_url", e.target.value)}
-                    />
-                  </Field>
-                )}
 
                 {/* graph_max_traversal_depth */}
                 <Field
@@ -742,6 +730,7 @@ function OnboardingWizard() {
         {/* ── Step 3: Review & Save ────────────────────────────────────────────── */}
         {step === 2 && (
           <div className="card-base p-6 mb-6">
+            {requiredBanner}
             <SectionHeader icon={<CheckCircle size={20} />} title="Review & Save" description="Confirm your configuration before saving" />
             <div>
               {reviewRows.map((row) => (
@@ -767,7 +756,7 @@ function OnboardingWizard() {
               variant="primary"
               size="sm"
               onClick={() => goToStep(step + 1)}
-              disabled={saving || (step === 0 && anyApiKeyEmpty)}
+              disabled={saving || (step === 0 && requiredFieldsMissing)}
             >
               Next
               <ChevronRight size={16} />
@@ -777,7 +766,7 @@ function OnboardingWizard() {
               variant="primary"
               size="sm"
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || requiredFieldsMissing}
             >
               {saving ? (
                 <Loader2 size={16} className="animate-spin" />

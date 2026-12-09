@@ -1,0 +1,1 @@
+Session fact history now renders a clickable supersession-chain timeline (newest-first, with Superseded/Retracted/Invalidated/Expired badges, `valid_from`, a final-value marker, and a truncation notice) driven by the history `chain`, falling back to the clicked fact alone when the backend does not return a chain.

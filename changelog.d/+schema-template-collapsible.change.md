@@ -1,0 +1,1 @@
+Schema builder template gallery is now collapsible: it starts open only when no field is named, auto-collapses when the first named field appears or a template is applied, and re-opens when the last named field is removed.

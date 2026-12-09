@@ -1,0 +1,1 @@
+Playground search now requires at least one type, always sends `types=`, and normalizes results by the backend `source_type` (episode/fact/entity/community, entity/community content composed as `name — summary`) instead of inferring kind from shape; the Context tab hides the Score column.

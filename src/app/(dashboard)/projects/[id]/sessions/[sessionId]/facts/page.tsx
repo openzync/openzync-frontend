@@ -26,6 +26,7 @@ interface FactRow {
   object: string | null;
   confidence: number;
   created_at: string;
+  valid_from: string | null;
   valid_to: string | null;
   invalid_at: string | null;
 }
@@ -40,21 +41,45 @@ interface FactHistoryEvent {
   id: string;
   old_fact_id: string | null;
   new_fact_id: string | null;
-  kind: "superseded" | "retracted";
+  // Known: "superseded" | "retracted" | "llm_invalidated" | "time_expired".
+  // Plain string so future backend kinds render instead of breaking.
+  kind: string;
   reason: string | null;
   at_time: string;
   source_episode_id: string | null;
 }
 
+interface FactChain {
+  facts: FactRow[]; // ordered oldest -> newest (created_at asc)
+  transitions: FactHistoryEvent[]; // all lineage transitions among chain facts, at_time asc
+  truncated: boolean;
+}
+
 interface FactHistoryResponse {
   fact: FactRow;
   events: FactHistoryEvent[];
+  chain?: FactChain | null;
 }
 
 function confidenceVariant(score: number): "success" | "warning" | "error" {
   if (score >= 0.8) return "success";
   if (score >= 0.5) return "warning";
   return "error";
+}
+
+const KIND_BADGE: Record<string, { label: string; variant: "warning" | "error" | "default" }> = {
+  superseded: { label: "Superseded", variant: "warning" },
+  retracted: { label: "Retracted", variant: "error" },
+  llm_invalidated: { label: "Invalidated", variant: "error" },
+  time_expired: { label: "Expired", variant: "default" },
+};
+
+function kindVariant(kind: string): "warning" | "error" | "default" {
+  return KIND_BADGE[kind]?.variant ?? "default";
+}
+
+function kindLabel(kind: string): string {
+  return KIND_BADGE[kind]?.label ?? kind;
 }
 
 export default function SessionFactsPage() {
@@ -211,6 +236,18 @@ function SessionFactsInner() {
     setHistoryError("");
   }
 
+  // Chain timeline data, tolerant of a stale backend without `chain`:
+  // fall back to the clicked fact alone (legacy events become its outgoing
+  // transitions) — no transitions are invented. Backend chain.facts is
+  // created_at asc; render newest-first (copy reversed, never mutate).
+  const factsToShow = historyData?.chain?.facts?.length
+    ? [...historyData.chain.facts].reverse()
+    : historyTarget
+      ? [historyTarget]
+      : [];
+  const transitionsToShow =
+    historyData?.chain?.transitions ?? historyData?.events ?? [];
+
   return (
     <div>
       {loading ? (
@@ -320,14 +357,6 @@ function SessionFactsInner() {
       >
         {historyTarget && (
           <div className="space-y-4">
-            <div>
-              <p className="text-sm text-surface-200">{historyTarget.content}</p>
-              <p className="text-sm text-surface-400 mt-1">
-                {historyTarget.subject && historyTarget.predicate && historyTarget.object
-                  ? `${historyTarget.subject} → ${historyTarget.predicate} → ${historyTarget.object}`
-                  : "—"}
-              </p>
-            </div>
             {historyLoading ? (
               <div className="space-y-3">
                 <Skeleton className="h-4 w-3/4" />
@@ -338,31 +367,88 @@ function SessionFactsInner() {
                 message={historyError}
                 onRetry={() => openHistory(historyTarget)}
               />
-            ) : historyData && historyData.events.length === 0 ? (
-              <p className="text-sm text-surface-400">No history events for this fact</p>
             ) : (
-              <ul className="space-y-4">
-                {historyData?.events.map((ev) => (
-                  <li key={ev.id} className="flex items-start gap-3">
-                    <Badge
-                      variant={ev.kind === "retracted" ? "error" : "warning"}
-                      size="sm"
-                      className="mt-0.5 shrink-0"
-                    >
-                      {ev.kind === "retracted" ? "Retracted" : "Superseded"}
-                    </Badge>
-                    <div className="min-w-0">
-                      <p className="text-xs text-surface-400">{formatDate(ev.at_time, true)}</p>
-                      <p className="text-sm text-surface-200 mt-0.5">{ev.reason || "No reason given"}</p>
-                      {ev.new_fact_id && (
-                        <p className="text-xs text-surface-400 mt-0.5">
-                          Replaced by fact {ev.new_fact_id}
-                        </p>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <div className="space-y-3">
+                  {factsToShow.map((fact) => {
+                    const isClicked = fact.id === historyTarget.id;
+                    const outgoing = transitionsToShow.filter(
+                      (ev) => ev.old_fact_id === fact.id,
+                    );
+                    return (
+                      <div key={fact.id}>
+                        {outgoing.length > 0 && (
+                          <div className="ml-3 mb-1.5 space-y-1.5 border-l border-surface-800 pl-3">
+                            {outgoing.map((ev) => (
+                              <div
+                                key={ev.id}
+                                className="flex flex-wrap items-center gap-2"
+                              >
+                                <Badge size="sm" variant={kindVariant(ev.kind)}>
+                                  {kindLabel(ev.kind)}
+                                </Badge>
+                                <span className="text-xs text-surface-400">
+                                  {formatDate(ev.at_time, true)}
+                                </span>
+                                {ev.reason && (
+                                  <span className="text-xs text-surface-200">
+                                    {ev.reason}
+                                  </span>
+                                )}
+                                {ev.kind === "superseded" && !ev.new_fact_id && (
+                                  <span className="text-xs text-surface-400">
+                                    · successor unavailable
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isClicked}
+                          aria-current={isClicked ? "true" : undefined}
+                          onClick={() => openHistory(fact)}
+                          className={`w-full rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                            isClicked
+                              ? "border-signal-dim bg-surface-900 cursor-default"
+                              : "border-surface-700 bg-surface-900 hover:border-surface-500 focus-visible:outline-2 focus-visible:outline-accent-300 cursor-pointer"
+                          }`}
+                        >
+                          {outgoing.length === 0 &&
+                            !historyData?.chain?.truncated && (
+                              <span className="flex flex-wrap gap-1.5 mb-2">
+                                <Badge variant="success" size="sm">
+                                  Final value · current
+                                </Badge>
+                              </span>
+                            )}
+                          <p className="text-sm text-surface-200">{fact.content}</p>
+                          <p className="text-sm text-surface-400 mt-1">
+                            {fact.subject && fact.predicate && fact.object
+                              ? `${fact.subject} → ${fact.predicate} → ${fact.object}`
+                              : "—"}
+                          </p>
+                          {fact.valid_from ? (
+                            <p className="text-xs text-surface-400 mt-1">
+                              Valid from {formatDate(fact.valid_from)}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-surface-400 mt-1">
+                              Extracted {formatDate(fact.created_at)}
+                            </p>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                {historyData?.chain?.truncated && (
+                  <p className="text-xs text-surface-400">
+                    Chain truncated.
+                  </p>
+                )}
+              </>
             )}
           </div>
         )}
